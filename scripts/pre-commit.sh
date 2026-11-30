@@ -40,19 +40,42 @@ for arg in "$@"; do
     esac
 done
 
+require_tool() {
+  local tool="$1"
+  if ! command -v "$tool" > /dev/null 2>&1; then
+    echo -e "${RED}ERROR: '$tool' was not found in PATH.${RESET}" >&2
+    echo "Install Node.js (node, npm and npx) or add it to PATH, then retry." >&2
+    exit 1
+  fi
+}
+
+for tool in node npm npx; do
+  require_tool "$tool"
+done
+
 passed=0
 failed=0
 skipped=0
 
+# Print captured output when a check fails so failures are diagnosable.
+show_failure_output() {
+  local output="$1"
+  if [ -n "$output" ]; then
+    printf '%s\n' "$output" | tail -n 40 | sed 's/^/      /'
+  fi
+}
+
 run_step() {
   local name="$1"
   shift
+  local output
   printf "  %-20s" "$name"
-  if "$@" &> /dev/null; then
+  if output=$("$@" 2>&1); then
     echo -e "${GREEN}OK${RESET}"
     ((passed++))
   else
     echo -e "${RED}FAIL${RESET}"
+    show_failure_output "$output"
     ((failed++))
   fi
 }
@@ -70,12 +93,13 @@ run_step "Type Check" npx tsc -b
 run_step "Lint" npm run --silent lint
 printf "  %-20s" "Test + Coverage"
 rm -rf coverage/
-if npx vitest --run --coverage &> /dev/null; then
+if test_output=$(npx vitest --run --coverage 2>&1); then
     cov_pct=$(node -e "const s=require('./coverage/coverage-summary.json');console.log(s.total.statements.pct+'%')" 2>/dev/null)
     echo -e "${GREEN}OK${RESET} (${cov_pct:-?} coverage)"
     ((passed++))
 else
     echo -e "${RED}FAIL${RESET}"
+    show_failure_output "$test_output"
     ((failed++))
 fi
 run_step "Build" npm run --silent build
