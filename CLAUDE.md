@@ -40,7 +40,7 @@ The app has 10 navigation modules, each in `src/pages/<Module>/`:
 | Dashboard | `/` | Fleet KPIs, agent state distribution, recent alerts |
 | Agents | `/agents` | Agent list with filtering/sorting/bulk actions; `/agents/:id` for 6-tab detail view |
 | Attestations | `/attestations` | Failure analytics, latency, root cause suggestions |
-| Policies | `/policies` | IMA/MB policy CRUD, versioning, two-person approval workflow |
+| Policies | `/policies` | IMA/MB policy inventory (read-only from Keylime) |
 | Certificates | `/certificates` | Certificate lifecycle, expiry tracking, renewal |
 | Alerts | `/alerts` | Alert lifecycle (New → Acknowledged → Investigating → Resolved) |
 | Performance | `/performance` | Verifier cluster metrics, DB pool, circuit breaker status |
@@ -92,4 +92,4 @@ Prefixed with `VITE_` for Vite exposure to client code:
 - **TLS 1.3 minimum** for browser connections in production
 - **WCAG 2.1 AA** accessibility compliance required
 - **Never cache/store/log** raw TPM quotes, IMA logs, boot logs, or PoP tokens on the client
-- **Two-person approval** for policy changes (drafter ≠ approver)
+- **Two-person approval** for policy changes (drafter ≠ approver) is a backend requirement (FR-039), not yet implemented

@@ -1,9 +1,9 @@
 import apiClient from './client';
-import type { Policy, PolicyImpactResult, PaginatedResponse } from '@/types';
+import type { Policy, PolicyImpactResult } from '@/types';
 
 export const policiesApi = {
-  list(params?: { search?: string }) {
-    return apiClient.get<PaginatedResponse<Policy>>('/policies', { params });
+  list() {
+    return apiClient.get<Policy[]>('/policies');
   },
 
   get(policyId: string) {
@@ -40,14 +40,6 @@ export const policiesApi = {
     return apiClient.post<PolicyImpactResult>('/policies/impact-analysis', {
       policy_id: policyId,
     });
-  },
-
-  submitForApproval(policyId: string) {
-    return apiClient.post('/policies/submit-for-approval', { policy_id: policyId });
-  },
-
-  approve(policyId: string) {
-    return apiClient.post(`/policies/${policyId}/approve`);
   },
 
   assignmentMatrix() {

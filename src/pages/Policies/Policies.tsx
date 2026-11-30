@@ -16,20 +16,24 @@ export function Policies() {
   const [search, setSearch] = useState('');
 
   const { data, isLoading } = useQuery({
-    queryKey: ['policies', search],
-    queryFn: () => policiesApi.list({ search: search || undefined }),
+    queryKey: ['policies'],
+    queryFn: () => policiesApi.list(),
     select: (res) => res.data,
   });
 
+  const normalizedSearch = search.trim().toLowerCase();
+
   const items = useMemo(() => {
-    const raw = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
+    const raw = Array.isArray(data) ? data : [];
     const seen = new Set<string>();
-    return raw.filter((p) => {
+    const unique = raw.filter((p) => {
       if (seen.has(p.id)) return false;
       seen.add(p.id);
       return true;
     });
-  }, [data]);
+    if (!normalizedSearch) return unique;
+    return unique.filter((p) => p.name.toLowerCase().includes(normalizedSearch));
+  }, [data, normalizedSearch]);
 
   const columns = useMemo(() => [
     { key: 'name', header: 'Name', sortable: true },
@@ -46,13 +50,7 @@ export function Policies() {
         {row.checksum ? `${row.checksum.substring(0, 12)}...` : '--'}
       </span>
     )},
-    {
-      key: 'approval_state',
-      header: 'Status',
-      sortable: true,
-      render: (row: Policy) => <StatusBadge label={row.approval_state ?? 'unknown'} />,
-    },
-    { key: 'updated_date', header: 'Last Updated', sortable: true },
+    { key: 'updated_at', header: 'Last Updated', sortable: true },
   ], []);
 
   return (
@@ -60,7 +58,7 @@ export function Policies() {
       <div className="page-header">
         <h1 className="page-header__title">Policies</h1>
         <p className="page-header__subtitle">
-          Manage IMA and Measured Boot policies with versioning and two-person approval
+          View IMA and Measured Boot policies managed by Keylime
         </p>
       </div>
 
@@ -123,27 +121,6 @@ export function Policies() {
           keyField="id"
         />
       )}
-
-      <div className="section" style={{ marginTop: '24px' }}>
-        <h2 className="section__title">Policy Approval Workflow</h2>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center', padding: '20px' }}>
-          {['Draft', 'Impact Analysis', 'Pending Approval', 'Approved', 'Applied'].map((step, i) => (
-            <span key={step}>
-              <span style={{
-                padding: '6px 16px',
-                borderRadius: 'var(--radius-sm)',
-                background: i === 0 ? 'var(--color-primary)' : 'var(--color-bg)',
-                color: i === 0 ? 'white' : 'var(--color-text-secondary)',
-                fontSize: '13px',
-                fontWeight: 500,
-              }}>
-                {step}
-              </span>
-              {i < 4 && <span style={{ margin: '0 4px', color: 'var(--color-text-secondary)' }}>&rarr;</span>}
-            </span>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }
