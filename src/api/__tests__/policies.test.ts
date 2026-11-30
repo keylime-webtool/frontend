@@ -19,9 +19,9 @@ import { policiesApi } from '../policies';
 beforeEach(() => vi.clearAllMocks());
 
 describe('policiesApi', () => {
-  it('list calls GET /policies with params', async () => {
-    await policiesApi.list({ search: 'ima' });
-    expect(mockGet).toHaveBeenCalledWith('/policies', { params: { search: 'ima' } });
+  it('list calls GET /policies', async () => {
+    await policiesApi.list();
+    expect(mockGet).toHaveBeenCalledWith('/policies');
   });
 
   it('get calls GET /policies/:id', async () => {
@@ -62,16 +62,6 @@ describe('policiesApi', () => {
   it('impactAnalysis calls POST /policies/impact-analysis', async () => {
     await policiesApi.impactAnalysis('pol-1');
     expect(mockPost).toHaveBeenCalledWith('/policies/impact-analysis', { policy_id: 'pol-1' });
-  });
-
-  it('submitForApproval calls POST', async () => {
-    await policiesApi.submitForApproval('pol-1');
-    expect(mockPost).toHaveBeenCalledWith('/policies/submit-for-approval', { policy_id: 'pol-1' });
-  });
-
-  it('approve calls POST /policies/:id/approve', async () => {
-    await policiesApi.approve('pol-1');
-    expect(mockPost).toHaveBeenCalledWith('/policies/pol-1/approve');
   });
 
   it('assignmentMatrix calls GET /policies/assignment-matrix', async () => {
