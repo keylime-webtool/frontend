@@ -4,9 +4,18 @@ import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Integrations } from '../Integrations';
 
+const { PRODUCTION_KEYLIME_SETTINGS, MOCK_KEYLIME_SETTINGS } = vi.hoisted(() => ({
+  PRODUCTION_KEYLIME_SETTINGS: {
+    data: { verifier_url: 'https://localhost:8881', registrar_url: 'https://localhost:8891' },
+  },
+  MOCK_KEYLIME_SETTINGS: {
+    data: { verifier_url: 'http://localhost:3000', registrar_url: 'http://localhost:3001' },
+  },
+}));
+
 vi.mock('@/api/settings', () => ({
   settingsApi: {
-    getKeylime: vi.fn().mockResolvedValue({}),
+    getKeylime: vi.fn().mockResolvedValue(PRODUCTION_KEYLIME_SETTINGS),
   },
 }));
 
@@ -123,6 +132,29 @@ describe('SSH button RBAC', () => {
   });
 });
 
+describe('SSH button environment mode', () => {
+  it('does not render SSH buttons in mock mode even for admin', async () => {
+    const { settingsApi } = await import('@/api/settings');
+    vi.mocked(settingsApi.getKeylime).mockResolvedValue(MOCK_KEYLIME_SETTINGS as never);
+    mockRole = 'admin';
+    renderWithProviders(<Integrations />);
+
+    await screen.findByRole('img', { name: /service topology/i });
+    const sshButtons = screen.queryAllByRole('button', { name: /ssh to/i });
+    expect(sshButtons).toHaveLength(0);
+  });
+
+  it('renders SSH link with ssh:// hostname in production mode for admin', async () => {
+    const { settingsApi } = await import('@/api/settings');
+    vi.mocked(settingsApi.getKeylime).mockResolvedValue(PRODUCTION_KEYLIME_SETTINGS as never);
+    mockRole = 'admin';
+    renderWithProviders(<Integrations />);
+
+    const sshLink = await screen.findByRole('button', { name: /ssh to verifier/i });
+    expect(sshLink).toHaveAttribute('href', 'ssh://verifier.local');
+  });
+});
+
 describe('TopologyView rendering details', () => {
   it('renders service status text', async () => {
     renderWithProviders(<Integrations />);
@@ -159,7 +191,7 @@ describe('TopologyView rendering details', () => {
     vi.mocked(settingsApi.getKeylime).mockRejectedValue(new Error('down'));
     renderWithProviders(<Integrations />);
     expect(await screen.findByText('Backend unavailable')).toBeInTheDocument();
-    vi.mocked(settingsApi.getKeylime).mockResolvedValue({} as never);
+    vi.mocked(settingsApi.getKeylime).mockResolvedValue(PRODUCTION_KEYLIME_SETTINGS as never);
   });
 
   it('shows no services placeholder when services array is empty', async () => {

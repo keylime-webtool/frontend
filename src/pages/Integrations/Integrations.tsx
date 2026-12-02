@@ -2,8 +2,9 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { performanceApi } from '@/api/performance';
-import { settingsApi } from '@/api/settings';
+import { settingsApi, type KeylimeSettings } from '@/api/settings';
 import { getBackendUrl } from '@/api/client';
+import { detectEnvMode, type EnvMode } from '@/utils/envMode';
 import { useVisualizationStore } from '@/store/visualizationStore';
 import { TopologyView } from './TopologyView';
 import type { IntegrationService } from '@/types';
@@ -17,16 +18,30 @@ export function Integrations() {
     queryFn: async () => {
       const start = performance.now();
       try {
-        await settingsApi.getKeylime();
-        return { status: 'up' as const, latency_ms: Math.round(performance.now() - start) };
+        const res = await settingsApi.getKeylime();
+        return {
+          status: 'up' as const,
+          latency_ms: Math.round(performance.now() - start),
+          keylime: (res.data ?? null) as KeylimeSettings | null,
+        };
       } catch {
-        return { status: 'down' as const, latency_ms: Math.round(performance.now() - start) };
+        return {
+          status: 'down' as const,
+          latency_ms: Math.round(performance.now() - start),
+          keylime: null as KeylimeSettings | null,
+        };
       }
     },
     refetchInterval: 1000,
   });
 
   const backendUp = backendResult?.status === 'up';
+
+  const envMode: EnvMode = useMemo(() => {
+    const keylime = backendResult?.keylime;
+    if (!keylime) return 'production';
+    return detectEnvMode(getBackendUrl(), keylime.verifier_url, keylime.registrar_url);
+  }, [backendResult]);
 
   const { data: services, isLoading } = useQuery({
     queryKey: ['integrations', 'status'],
@@ -112,6 +127,7 @@ export function Integrations() {
               backendService={backendService}
               services={serviceList}
               backendUp={backendUp}
+              envMode={envMode}
             />
           )}
         </div>
