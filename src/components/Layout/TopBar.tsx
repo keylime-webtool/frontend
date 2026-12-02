@@ -1,8 +1,41 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { authApi } from '@/api/auth';
+import { buildLoginRedirectUrl } from '@/auth/session';
 import { TIME_RANGES } from '@/types';
+import type { User } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useVisualizationStore } from '@/store/visualizationStore';
+
+const PERSON_GLYPH = '\u{1F464}';
+const OPAQUE_SUBJECT_PATTERN = /^[0-9a-f][0-9a-f-]*$/i;
+const MIN_OPAQUE_SUBJECT_LENGTH = 20;
+
+/**
+ * Backend session tokens carry only sub/role claims (SR-010); an opaque
+ * subject identifier (UUID-like or long hex, e.g. a Keycloak sub) must
+ * not be rendered as the profile name. Human names contain spaces,
+ * usernames are short, and emails contain '@' — none match.
+ */
+function isOpaqueSubject(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length < MIN_OPAQUE_SUBJECT_LENGTH || trimmed.includes('@')) return false;
+  return OPAQUE_SUBJECT_PATTERN.test(trimmed);
+}
+
+function displayProfileName(user: User): string {
+  if (!isOpaqueSubject(user.name)) return user.name;
+  return user.email ?? 'Signed in';
+}
+
+function avatarInitials(name: string): string {
+  if (isOpaqueSubject(name)) return PERSON_GLYPH;
+  return name
+    .split(' ')
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+}
 
 interface TopBarProps {
   selectedTimeRange: string;
@@ -13,8 +46,20 @@ interface TopBarProps {
 export function TopBar({ selectedTimeRange, onTimeRangeChange, onToggleSidebar }: TopBarProps) {
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const location = useLocation();
+  const { user, logout } = useAuth();
   const { theme, setTheme } = useVisualizationStore();
+
+  const handleSignOut = async () => {
+    try {
+      // SR-011: revoke the session server-side; tolerate backend failure.
+      await authApi.logout();
+    } catch {
+      // The local session is cleared regardless.
+    }
+    logout();
+    navigate('/');
+  };
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,13 +70,7 @@ export function TopBar({ selectedTimeRange, onTimeRangeChange, onToggleSidebar }
     }
   };
 
-  const initials = user?.name
-    ? user.name
-        .split(' ')
-        .map((n) => n[0])
-        .join('')
-        .toUpperCase()
-    : '?';
+  const initials = user ? avatarInitials(user.name) : '';
 
   return (
     <header className="layout__topbar">
@@ -92,10 +131,38 @@ export function TopBar({ selectedTimeRange, onTimeRangeChange, onToggleSidebar }
             &#x2699;
           </button>
 
-          <button className="topbar__user" aria-label="User menu">
-            <span className="topbar__user-avatar">{initials}</span>
-            {user?.name || 'Guest'}
-          </button>
+          {user ? (
+            <>
+              <button
+                className="topbar__user"
+                aria-label="User account"
+                title={`${user.name} (${user.role})`}
+              >
+                <span className="topbar__user-avatar">{initials}</span>
+                <span className="topbar__user-name">{displayProfileName(user)}</span>
+                <span className={`topbar__user-role topbar__user-role--${user.role}`}>
+                  {user.role}
+                </span>
+              </button>
+              <button
+                className="topbar__signout"
+                aria-label="Sign out"
+                title="Sign out"
+                onClick={handleSignOut}
+              >
+                Sign out
+              </button>
+            </>
+          ) : (
+            <Link
+              className="topbar__signin"
+              to={buildLoginRedirectUrl(`${location.pathname}${location.search}`)}
+              aria-label="Sign in"
+              title="Sign in"
+            >
+              Sign in
+            </Link>
+          )}
         </div>
       </div>
     </header>

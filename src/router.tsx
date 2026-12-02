@@ -13,11 +13,16 @@ import { AuditLog } from '@/pages/AuditLog/AuditLog';
 import { Integrations } from '@/pages/Integrations/Integrations';
 import { Settings } from '@/pages/Settings/Settings';
 import { Login } from '@/pages/Login/Login';
+import { AuthCallback } from '@/pages/AuthCallback/AuthCallback';
 
 export const router = createBrowserRouter([
   {
     path: '/login',
     element: <Login />,
+  },
+  {
+    path: '/auth/callback',
+    element: <AuthCallback />,
   },
   {
     path: '/',
