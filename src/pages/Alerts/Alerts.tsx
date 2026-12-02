@@ -8,6 +8,7 @@ import { KpiCard } from '@/components/common/KpiCard';
 import { DataTable } from '@/components/common/DataTable';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { alertsApi } from '@/api/alerts';
+import { useAuth } from '@/hooks/useAuth';
 import { useFormatTimestamp } from '@/store/visualizationStore';
 import type { Alert, AlertState } from '@/types';
 import {
@@ -163,6 +164,7 @@ function ActionButton({
 
 export function Alerts() {
   const fmtTs = useFormatTimestamp();
+  const { canWrite } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const severityFilter = useMemo(() => searchParams.get('severity') ?? '', [searchParams]);
   const stateFilter = useMemo(() => searchParams.get('state') ?? '', [searchParams]);
@@ -247,22 +249,28 @@ export function Alerts() {
       sortable: true,
       render: (row: Alert) => <span>{fmtTs(row.created_timestamp)}</span>,
     },
-    {
-      key: 'actions',
-      header: 'Actions',
-      render: (row: Alert) => (
-        <div style={{ display: 'flex', gap: '4px' }}>
-          {(ROW_ACTIONS[row.state] ?? []).map((action) => (
-            <ActionButton
-              key={action}
-              label={ACTION_LABELS[action]}
-              disabled={isRowBusy(row.id)}
-              onClick={() => actions[action].mutate(row.id)}
-            />
-          ))}
-        </div>
-      ),
-    },
+    // SR-003: alert lifecycle actions are Operator+ capabilities and MUST
+    // NOT be rendered for (anonymous) viewers.
+    ...(canWrite()
+      ? [
+          {
+            key: 'actions',
+            header: 'Actions',
+            render: (row: Alert) => (
+              <div style={{ display: 'flex', gap: '4px' }}>
+                {(ROW_ACTIONS[row.state] ?? []).map((action) => (
+                  <ActionButton
+                    key={action}
+                    label={ACTION_LABELS[action]}
+                    disabled={isRowBusy(row.id)}
+                    onClick={() => actions[action].mutate(row.id)}
+                  />
+                ))}
+              </div>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
