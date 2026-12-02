@@ -1,8 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Alerts } from '../Alerts';
+import { useAuthStore } from '@/store/authStore';
+import type { UserRole } from '@/types';
 
 vi.mock('@/api/alerts', () => ({
   alertsApi: {
@@ -65,6 +67,23 @@ function renderAlerts() {
   );
 }
 
+function signInAs(role: UserRole) {
+  useAuthStore.setState({
+    user: { id: `${role}-1`, name: `${role} user`, role },
+    isAuthenticated: true,
+  });
+}
+
+function signOut() {
+  useAuthStore.setState({ user: null, isAuthenticated: false });
+}
+
+beforeEach(() => {
+  sessionStorage.clear();
+  // SR-003: Operator is the minimum role for alert lifecycle actions.
+  signInAs('operator');
+});
+
 describe('Alerts page', () => {
   it('renders page header', () => {
     renderAlerts();
@@ -121,6 +140,35 @@ describe('Alerts page', () => {
     expect(within(resolvedRow!).queryByRole('button')).toBeNull();
     const dismissedRow = screen.getByText('Service blip during maintenance').closest('tr');
     expect(within(dismissedRow!).queryByRole('button')).toBeNull();
+  });
+
+  it('renders action buttons for admins as well', async () => {
+    signInAs('admin');
+    renderAlerts();
+    expect(await screen.findAllByRole('button', { name: 'Acknowledge' })).toHaveLength(1);
+  });
+
+  it('does not render action buttons for anonymous viewers (SR-003)', async () => {
+    signOut();
+    renderAlerts();
+    await screen.findByText('Agent failed attestation');
+    expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Investigate' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Resolve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Escalate' })).toBeNull();
+    // The whole Actions column is absent, not just empty.
+    expect(screen.queryByText('Actions')).toBeNull();
+  });
+
+  it('does not render action buttons for authenticated viewers (SR-003)', async () => {
+    signInAs('viewer');
+    renderAlerts();
+    await screen.findByText('Agent failed attestation');
+    expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
+    expect(screen.queryByText('Actions')).toBeNull();
+    // Read-only browsing keeps working for viewers.
+    expect(screen.getByText('Cert expiring soon')).toBeInTheDocument();
   });
 
   it('acknowledges a new alert when Acknowledge is clicked', async () => {
