@@ -49,6 +49,36 @@ VITE_API_BASE_URL=http://localhost:8080
 VITE_WS_URL=ws://localhost:8080/ws
 ```
 
+## Authentication
+
+The dashboard supports an **anonymous viewer mode** (SR-001): unauthenticated
+users browse with the read-only Viewer role. Privileged (Operator/Admin)
+operations require an OIDC login; when such an action returns `401`, the
+frontend redirects to `/login?returnTo=<current page>` so the user returns
+to where they were after authenticating.
+
+**OIDC sign-in flow:**
+
+1. The user clicks **Sign in** (Login page or TopBar).
+2. `POST /api/auth/login` returns an opaque `redirect_url`; the browser is
+   sent there (the frontend never constructs IdP URLs).
+3. The identity provider returns the browser to `/auth/callback?code=…&state=…`.
+4. The SPA exchanges the code via `POST /api/auth/callback` and stores the
+   short-lived JWT (SR-010) in `sessionStorage` under `access_token`.
+5. The user's role comes from the token's `role` claim, which the backend
+   derives from the OIDC claims (SR-002 — MFA/`acr`/`amr` are never
+   interpreted in the frontend).
+
+Session tokens expire after 15 minutes; the API client transparently
+performs **one** `POST /api/auth/refresh` and retries the failed request
+when a token expires mid-session. Sign out calls `POST /api/auth/logout`
+(SR-011, server-side revocation) and clears the local session.
+
+> **Note:** the backend `/api/auth/*` endpoints are still stubs returning
+> `500 not implemented`. The frontend implements strictly against the
+> contract above; end-to-end verification is pending the backend SR-001
+> task.
+
 ## Project Structure
 
 ```

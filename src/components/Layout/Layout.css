@@ -265,7 +265,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 4px 12px 4px 6px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
@@ -273,15 +273,84 @@
   color: var(--color-text);
 }
 
+.topbar__user:hover {
+  background: var(--color-bg);
+}
+
 .topbar__user-avatar {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: var(--color-primary);
   color: white;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
+}
+
+.topbar__user-name {
+  font-weight: 600;
+}
+
+.topbar__user-role {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.topbar__user-role--admin {
+  color: #c9190b;
+  background: rgba(201, 25, 11, 0.1);
+  border-color: rgba(201, 25, 11, 0.35);
+}
+
+.topbar__user-role--operator {
+  color: var(--color-primary);
+  background: rgba(0, 102, 204, 0.1);
+  border-color: rgba(0, 102, 204, 0.35);
+}
+
+.topbar__user-role--viewer {
+  color: var(--color-text-secondary);
+  background: var(--color-bg);
+}
+
+.topbar__signin {
+  display: flex;
+  align-items: center;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  font-size: 13px;
+  font-weight: 600;
+  color: white;
+  text-decoration: none;
+}
+
+.topbar__signin:hover {
+  opacity: 0.9;
+}
+
+.topbar__signout {
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.topbar__signout:hover {
+  background: var(--color-bg);
+  color: var(--color-text);
 }

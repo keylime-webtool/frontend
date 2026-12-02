@@ -1,4 +1,13 @@
-import axios from 'axios';
+import axios, { type AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
+import { getStoredToken, redirectToLogin, setStoredToken } from '@/auth/session';
+import type { AuthTokenResponse } from './auth';
+
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    /** Marks a request whose 401 already went through a refresh retry. */
+    retriedAfterRefresh?: boolean;
+  }
+}
 
 const BACKEND_URL_KEY = 'backend-url';
 const DEFAULT_BACKEND_URL = 'http://localhost:8080';
@@ -49,7 +58,7 @@ apiClient.interceptors.request.use((config) => {
 });
 
 apiClient.interceptors.request.use((config) => {
-  const token = sessionStorage.getItem('access_token');
+  const token = getStoredToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -65,13 +74,47 @@ apiClient.interceptors.response.use(
     }
     return response;
   },
-  async (error) => {
-    if (error.response?.status === 401) {
-      sessionStorage.removeItem('access_token');
-      window.location.href = '/login';
-    }
-    return Promise.reject(error);
-  }
+  (error: AxiosError) => handleResponseError(error),
 );
+
+function isAuthEndpoint(config?: InternalAxiosRequestConfig): boolean {
+  // The login and callback pages render auth errors themselves; handling
+  // them here would recurse (the refresh call) or redirect-loop.
+  return (config?.url ?? '').startsWith('/auth/');
+}
+
+/**
+ * SR-001 / SR-010: a 401 for a request that carried a token triggers ONE
+ * refresh; on success the original request is replayed with the new token.
+ * Unauthenticated requests, or a failed refresh, offer the login flow while
+ * preserving the current page (returnTo).
+ */
+async function handleResponseError(error: AxiosError): Promise<AxiosResponse> {
+  const config = error.config;
+  const isUnauthorized = error.response?.status === 401;
+  const fromAuthEndpoint = isAuthEndpoint(config);
+  const wasAuthenticated = Boolean(config?.headers?.Authorization);
+
+  if (isUnauthorized && !fromAuthEndpoint && config && wasAuthenticated && !config.retriedAfterRefresh) {
+    const retried = await refreshAndRetry(config);
+    if (retried) return retried;
+  } else if (isUnauthorized && !fromAuthEndpoint) {
+    redirectToLogin();
+  }
+  return Promise.reject(error);
+}
+
+async function refreshAndRetry(config: InternalAxiosRequestConfig): Promise<AxiosResponse | null> {
+  try {
+    const { data } = await apiClient.post<AuthTokenResponse>('/auth/refresh');
+    setStoredToken(data.access_token);
+    config.retriedAfterRefresh = true;
+    config.headers.Authorization = `Bearer ${data.access_token}`;
+    return await apiClient.request(config);
+  } catch {
+    redirectToLogin();
+    return null;
+  }
+}
 
 export default apiClient;

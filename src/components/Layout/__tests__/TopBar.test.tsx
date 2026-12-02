@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { TopBar } from '../TopBar';
 import { useAuthStore } from '@/store/authStore';
@@ -12,10 +12,21 @@ vi.mock('react-router', async () => {
   return { ...actual, useNavigate: () => mockNavigate };
 });
 
+vi.mock('@/api/auth', () => ({
+  authApi: {
+    logout: vi.fn().mockResolvedValue({ data: null }),
+  },
+}));
+
+import { authApi } from '@/api/auth';
+
+const logoutMock = vi.mocked(authApi.logout);
+
 const admin: User = { id: '1', name: 'Jane Doe', email: 'j@t.com', role: 'admin' };
 
 beforeEach(() => {
   mockNavigate.mockClear();
+  logoutMock.mockClear();
   sessionStorage.clear();
   useAuthStore.setState({ user: admin, isAuthenticated: true });
 });
@@ -44,10 +55,70 @@ describe('TopBar', () => {
     expect(screen.getByText('Jane Doe')).toBeInTheDocument();
   });
 
-  it('renders "?" for guest when no user', () => {
+  it('shows a Sign in link for anonymous users that preserves the current page', () => {
     useAuthStore.setState({ user: null, isAuthenticated: false });
     renderTopBar();
-    expect(screen.getByText('?')).toBeInTheDocument();
+    const signIn = screen.getByRole('link', { name: 'Sign in' });
+    expect(signIn).toBeInTheDocument();
+    expect(signIn.getAttribute('href')).toBe('/login?returnTo=%2F');
+    expect(screen.queryByText('Sign out')).toBeNull();
+  });
+
+  it('shows the user role next to the identity', () => {
+    renderTopBar();
+    expect(screen.getByText('Jane Doe')).toBeInTheDocument();
+    expect(screen.getByText('admin')).toBeInTheDocument();
+  });
+
+  it('shows a friendly profile instead of the opaque subject id', () => {
+    const subjectId = '994ad5a8d-ba4b-46b6-8126-71410c4de932';
+    useAuthStore.setState({
+      user: { id: subjectId, name: subjectId, role: 'admin' },
+      isAuthenticated: true,
+    });
+
+    renderTopBar();
+
+    expect(screen.getByText('Signed in')).toBeInTheDocument();
+    expect(screen.queryByText(subjectId)).toBeNull();
+    expect(screen.getByText('admin')).toBeInTheDocument();
+    // The full subject id stays available for debugging via the tooltip.
+    expect(screen.getByRole('button', { name: 'User account' }).getAttribute('title')).toContain(
+      subjectId,
+    );
+  });
+
+  it('prefers the email over an opaque subject id', () => {
+    const subjectId = '1b0e6f2a-9c3d-4e8b-a7f5-3d2c1b0a9e8f';
+    useAuthStore.setState({
+      user: { id: subjectId, name: subjectId, email: 'jane@example.com', role: 'viewer' },
+      isAuthenticated: true,
+    });
+
+    renderTopBar();
+
+    expect(screen.getByText('jane@example.com')).toBeInTheDocument();
+    expect(screen.queryByText(subjectId)).toBeNull();
+  });
+
+  it('signs out through the API, clears the session, and navigates home', async () => {
+    renderTopBar();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+    await waitFor(() => expect(useAuthStore.getState().isAuthenticated).toBe(false));
+    expect(logoutMock).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(sessionStorage.getItem('access_token')).toBeNull();
+    expect(mockNavigate).toHaveBeenCalledWith('/');
+  });
+
+  it('clears the session locally even when the logout endpoint fails', async () => {
+    logoutMock.mockRejectedValueOnce(new Error('backend down'));
+    renderTopBar();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+    await waitFor(() => expect(useAuthStore.getState().isAuthenticated).toBe(false));
+    expect(mockNavigate).toHaveBeenCalledWith('/');
   });
 
   it('renders time range buttons', () => {

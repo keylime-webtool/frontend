@@ -11,7 +11,7 @@ export type UserRole = 'viewer' | 'operator' | 'admin';
 export interface User {
   id: string;
   name: string;
-  email: string;
+  email?: string;
   role: UserRole;
 }
 
