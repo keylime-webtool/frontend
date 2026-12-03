@@ -7,9 +7,10 @@ import { useFormatTimestamp } from '@/store/visualizationStore';
 import { agentsApi } from '@/api/agents';
 import { notificationsApi } from '@/api/notifications';
 import { useMarkNotificationRead } from '@/hooks/useMarkNotificationRead';
+import { useAuth } from '@/hooks/useAuth';
 import { humanizeLabel } from '@/utils/humanize';
 import { keylimeSeverityLabel } from '@/utils/notificationDisplay';
-import type { Certificate, CertificateType } from '@/types';
+import type { Certificate, CertificateType, NotificationRecord } from '@/types';
 
 interface AgentDetail {
   id: string;
@@ -133,6 +134,7 @@ function FailureEventOverview({
 }
 
 function RecentNotifications({ agentId }: { agentId: string }) {
+  const { canWrite } = useAuth();
   const markRead = useMarkNotificationRead();
 
   const { data } = useQuery({
@@ -142,14 +144,14 @@ function RecentNotifications({ agentId }: { agentId: string }) {
   });
 
   const notifications = data?.items ?? [];
+  const handleMarkRead = canWrite()
+    ? (notification: NotificationRecord) => markRead.mutate(notification.id)
+    : undefined;
 
   return (
     <div className="section" style={{ marginBottom: '20px' }}>
       <h3 className="section__title">Recent Notifications</h3>
-      <NotificationList
-        notifications={notifications}
-        onMarkRead={(notification) => markRead.mutate(notification.id)}
-      />
+      <NotificationList notifications={notifications} onMarkRead={handleMarkRead} />
     </div>
   );
 }

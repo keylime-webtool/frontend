@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { authApi } from '@/api/auth';
 import { decodeAuthToken, isTokenExpired } from '@/auth/jwt';
-import { clearStoredToken, getStoredToken, setStoredToken } from '@/auth/session';
+import { clearStoredToken, getStoredToken, redirectToLogin, setStoredToken } from '@/auth/session';
 import type { User, UserRole } from '@/types';
 
 const ROLE_HIERARCHY: readonly UserRole[] = ['viewer', 'operator', 'admin'];
@@ -28,6 +28,10 @@ function hasEffectiveRole(user: User | null, required: UserRole): boolean {
   return ROLE_HIERARCHY.indexOf(effectiveRole) >= ROLE_HIERARCHY.indexOf(required);
 }
 
+function isUnauthorized(error: unknown): boolean {
+  return (error as { response?: { status?: number } } | null)?.response?.status === 401;
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isAuthenticated: false,
@@ -48,13 +52,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!token) return;
     try {
       const decoded = decodeAuthToken(token);
-      if (!isTokenExpired(decoded.expiresAt)) {
-        set({ user: decoded.user, isAuthenticated: true });
+      if (isTokenExpired(decoded.expiresAt)) {
+        // One refresh attempt; never blocks or crashes the app on failure.
+        const { data } = await authApi.refreshToken();
+        get().login(data.access_token);
         return;
       }
-      // One refresh attempt; never blocks or crashes the app on failure.
-      const { data } = await authApi.refreshToken();
-      get().login(data.access_token);
+      // Restore immediately from the local claim so the UI does not wait,
+      // but a locally-unexpired token can still be dead server-side (e.g.
+      // the backend restarted with a fresh signing secret). Validate once
+      // against the server so isAuthenticated reflects session truth, not
+      // just token presence.
+      set({ user: decoded.user, isAuthenticated: true });
+      try {
+        const { data } = await authApi.refreshToken();
+        get().login(data.access_token);
+      } catch (error) {
+        if (isUnauthorized(error)) {
+          get().logout();
+          redirectToLogin();
+        }
+        // Transient backend unavailability: keep the locally-valid
+        // session; the axios interceptor handles a real 401 later.
+      }
     } catch {
       // Expired, revoked or malformed session: drop to anonymous Viewer.
       get().logout();

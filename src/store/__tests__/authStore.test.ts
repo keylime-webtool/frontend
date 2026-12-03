@@ -10,6 +10,12 @@ vi.mock('@/api/auth', () => ({
   },
 }));
 
+const redirectToLoginMock = vi.fn();
+vi.mock('@/auth/session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/auth/session')>();
+  return { ...actual, redirectToLogin: () => redirectToLoginMock() };
+});
+
 const futureExp = Math.floor(Date.now() / 1000) + 900;
 const pastExp = Math.floor(Date.now() / 1000) - 900;
 
@@ -19,6 +25,7 @@ const adminToken = makeJwt({ sub: 'a1', role: 'admin', name: 'Adm User', exp: fu
 
 beforeEach(() => {
   refreshMock.mockReset();
+  redirectToLoginMock.mockReset();
   sessionStorage.clear();
   useAuthStore.setState({ user: null, isAuthenticated: false });
 });
@@ -116,15 +123,42 @@ describe('authStore — restoreSession', () => {
     expect(refreshMock).not.toHaveBeenCalled();
   });
 
-  it('restores a valid, unexpired session without refreshing', async () => {
+  it('restores an unexpired session and rotates the token after server validation', async () => {
     sessionStorage.setItem('access_token', adminToken);
+    const rotatedToken = makeJwt({ sub: 'a1', role: 'admin', name: 'Adm User', exp: futureExp });
+    refreshMock.mockResolvedValue({ data: { access_token: rotatedToken, expires_in: 900 } });
+
+    await useAuthStore.getState().restoreSession();
+
+    const state = useAuthStore.getState();
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+    expect(state.isAuthenticated).toBe(true);
+    expect(state.user?.id).toBe('a1');
+    expect(sessionStorage.getItem('access_token')).toBe(rotatedToken);
+  });
+
+  it('keeps the locally-valid session when validation cannot reach the backend', async () => {
+    sessionStorage.setItem('access_token', adminToken);
+    refreshMock.mockRejectedValue(new Error('backend unreachable'));
 
     await useAuthStore.getState().restoreSession();
 
     const state = useAuthStore.getState();
     expect(state.isAuthenticated).toBe(true);
     expect(state.user?.id).toBe('a1');
-    expect(refreshMock).not.toHaveBeenCalled();
+    expect(redirectToLoginMock).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('access_token')).toBe(adminToken);
+  });
+
+  it('redirects to login when the server rejects a locally-valid token', async () => {
+    sessionStorage.setItem('access_token', adminToken);
+    refreshMock.mockRejectedValue({ response: { status: 401 } });
+
+    await useAuthStore.getState().restoreSession();
+
+    expect(redirectToLoginMock).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(sessionStorage.getItem('access_token')).toBeNull();
   });
 
   it('refreshes exactly once when the stored token is expired', async () => {

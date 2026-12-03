@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { AxiosError } from 'axios';
 import { useAuth } from '@/hooks/useAuth';
 import { useMarkNotificationRead } from '@/hooks/useMarkNotificationRead';
 import { notificationsApi } from '@/api/notifications';
@@ -23,19 +24,30 @@ const SEVERITY_OPTIONS = [
   { value: 'info', label: 'Info' },
 ];
 
+function isUnauthorizedError(error: unknown): boolean {
+  return (error as AxiosError | null)?.response?.status === 401;
+}
+
+/** FR-096: unread means read_at is null (or absent). */
+function isUnread(notification: NotificationRecord): boolean {
+  return notification.read_at === null || notification.read_at === undefined;
+}
+
 export function NotificationBell() {
-  const { isAuthenticated } = useAuth();
+  const { canWrite } = useAuth();
   const [panelOpen, setPanelOpen] = useState(false);
   const [agentFilter, setAgentFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState<KeylimeNotificationType | ''>('');
   const [severityFilter, setSeverityFilter] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const { data: recent } = useQuery({
+  // The notifications endpoint is everyone-readable (anonymous included),
+  // so the bell fetches regardless of the session state. A 401 means the
+  // backend rejects anonymous access (strict mode) and the bell hides.
+  const { data: recent, isError, error } = useQuery({
     queryKey: ['notifications', 'list', '', '', ''],
     queryFn: () => notificationsApi.list({ per_page: NOTIFICATION_PAGE_SIZE }),
     select: (res) => res.data,
-    enabled: isAuthenticated,
   });
 
   const { data: filtered } = useQuery({
@@ -48,10 +60,15 @@ export function NotificationBell() {
         per_page: NOTIFICATION_PAGE_SIZE,
       }),
     select: (res) => res.data,
-    enabled: isAuthenticated && panelOpen,
+    enabled: panelOpen,
   });
 
   const markRead = useMarkNotificationRead();
+  // Mark-read is Operator+ (SR-003): the affordance is absent for the
+  // Viewer role and for anonymous users.
+  const handleMarkRead = canWrite()
+    ? (notification: NotificationRecord) => markRead.mutate(notification.id)
+    : undefined;
 
   useEffect(() => {
     if (!panelOpen) return;
@@ -72,10 +89,14 @@ export function NotificationBell() {
   }, [panelOpen]);
 
   const recentItems: NotificationRecord[] = recent?.items ?? [];
-  const unreadCount = recentItems.filter((notification) => !notification.read_at).length;
+  const unreadCount = recentItems.filter(isUnread).length;
   const panelItems: NotificationRecord[] = filtered?.items ?? recentItems;
 
   const bellLabel = unreadCount > 0 ? `${unreadCount} unread notifications` : 'Notifications';
+
+  if (isError && isUnauthorizedError(error)) {
+    return null;
+  }
 
   return (
     <div className="notification-bell" ref={containerRef}>
@@ -131,7 +152,7 @@ export function NotificationBell() {
           </div>
           <NotificationList
             notifications={panelItems}
-            onMarkRead={(notification) => markRead.mutate(notification.id)}
+            onMarkRead={handleMarkRead}
           />
         </div>
       )}

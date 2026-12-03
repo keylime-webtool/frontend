@@ -6,6 +6,13 @@ declare module 'axios' {
   export interface AxiosRequestConfig {
     /** Marks a request whose 401 already went through a refresh retry. */
     retriedAfterRefresh?: boolean;
+    /**
+     * Public (everyone-RBAC) endpoint: a credential-less 401 must degrade
+     * the feature instead of bouncing the anonymous user to the login
+     * page. A 401 on a request that DID carry a token still goes through
+     * the refresh-and-redirect path.
+     */
+    skipAuthRedirect?: boolean;
   }
 }
 
@@ -98,7 +105,10 @@ async function handleResponseError(error: AxiosError): Promise<AxiosResponse> {
   if (isUnauthorized && !fromAuthEndpoint && config && wasAuthenticated && !config.retriedAfterRefresh) {
     const retried = await refreshAndRetry(config);
     if (retried) return retried;
-  } else if (isUnauthorized && !fromAuthEndpoint) {
+  } else if (isUnauthorized && !fromAuthEndpoint && !config?.skipAuthRedirect) {
+    // SR-001: a credential-less 401 offers the login flow — except on
+    // public endpoints that opted out via skipAuthRedirect, where an
+    // anonymous rejection degrades the feature instead.
     redirectToLogin();
   }
   return Promise.reject(error);

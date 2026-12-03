@@ -15,15 +15,19 @@ import { notificationsApi } from '../notifications';
 beforeEach(() => vi.clearAllMocks());
 
 describe('notificationsApi', () => {
-  it('list calls GET without params by default', async () => {
+  it('list calls GET without params by default and opts out of auth redirects', async () => {
     await notificationsApi.list();
-    expect(mockGet).toHaveBeenCalledWith('/alerts/notifications', { params: undefined });
+    expect(mockGet).toHaveBeenCalledWith('/alerts/notifications', {
+      params: undefined,
+      skipAuthRedirect: true,
+    });
   });
 
   it('list calls GET with filters', async () => {
     await notificationsApi.list({ agent_id: 'agent-1', type: 'comm_error', severity: 'critical', page: 2, per_page: 25 });
     expect(mockGet).toHaveBeenCalledWith('/alerts/notifications', {
       params: { agent_id: 'agent-1', type: 'comm_error', severity: 'critical', page: 2, per_page: 25 },
+      skipAuthRedirect: true,
     });
   });
 
