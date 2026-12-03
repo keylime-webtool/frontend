@@ -371,6 +371,7 @@ export function Alerts() {
           <option value="service_down">Service Down</option>
           <option value="rate_limit">Rate Limit</option>
           <option value="clock_skew">Clock Skew</option>
+          <option value="agent_unresponsive">Agent Unresponsive</option>
         </select>
       </div>
 

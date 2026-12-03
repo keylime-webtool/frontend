@@ -16,7 +16,8 @@ export type AlertType =
   | 'pcr_change'
   | 'service_down'
   | 'rate_limit'
-  | 'clock_skew';
+  | 'clock_skew'
+  | 'agent_unresponsive';
 
 export interface Alert {
   id: string;

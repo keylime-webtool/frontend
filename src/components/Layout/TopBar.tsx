@@ -6,6 +6,7 @@ import { TIME_RANGES } from '@/types';
 import type { User } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useVisualizationStore } from '@/store/visualizationStore';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 
 const PERSON_GLYPH = '\u{1F464}';
 const OPAQUE_SUBJECT_PATTERN = /^[0-9a-f][0-9a-f-]*$/i;
@@ -121,6 +122,8 @@ export function TopBar({ selectedTimeRange, onTimeRangeChange, onToggleSidebar }
           >
             {theme === 'light' ? '\u263E' : '\u2600'}
           </button>
+
+          <NotificationBell />
 
           <button
             className="topbar__settings"

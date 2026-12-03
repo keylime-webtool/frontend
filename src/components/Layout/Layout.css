@@ -256,6 +256,22 @@
   line-height: 1;
 }
 
+.topbar__notifications {
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 16px;
+  padding: 4px 8px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.topbar__notifications:hover {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
 .topbar__settings:hover {
   background: var(--color-bg);
   color: var(--color-text);

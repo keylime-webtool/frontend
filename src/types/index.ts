@@ -4,6 +4,7 @@ export type { Attestation, AttestationSummary, AttestationTimelinePoint, Failure
 export type { Policy, PolicyImpactResult, PolicyKind } from './policy';
 export type { Certificate, CertificateExpirySummary, CertificateStatus, CertificateTimelineEntry, CertificateType, ExpiryCategory, ValidationStatus } from './certificate';
 export type { Alert, AlertSummary, AlertSeverity, AlertState, AlertType } from './alert';
+export type { KeylimeNotificationType, NotificationRecord, NotificationListParams } from './notification';
 export type { AuditLogEntry, HashChainStatus, AuditSeverity } from './audit';
 
 export type UserRole = 'viewer' | 'operator' | 'admin';

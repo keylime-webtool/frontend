@@ -32,6 +32,13 @@ vi.mock('@/api/settings', () => ({
   settingsApi: { getKeylime: vi.fn().mockResolvedValue({ data: {} }) },
 }));
 
+vi.mock('@/api/notifications', () => ({
+  notificationsApi: {
+    list: vi.fn().mockResolvedValue({ data: { items: [], page: 1, page_size: 50, total_items: 0, total_pages: 0 } }),
+    markRead: vi.fn().mockResolvedValue({ data: {} }),
+  },
+}));
+
 vi.mock('@/api/client', () => ({
   default: { get: vi.fn() },
   getBackendUrl: () => 'http://localhost:8080',

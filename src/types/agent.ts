@@ -30,6 +30,8 @@ export interface Agent {
   registration_date: string;
   api_version: ApiVersion;
   hardware_info: AgentHardwareInfo;
+  severity_level?: number | null;
+  last_event_id?: string | null;
 }
 
 export interface AgentListParams {
