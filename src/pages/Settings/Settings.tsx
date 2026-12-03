@@ -4,6 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useVisualizationStore, DATE_FORMATS, type DateFormat, type TimeFormat } from '@/store/visualizationStore';
 import { settingsApi } from '@/api/settings';
 import { getBackendUrl, setBackendUrl } from '@/api/client';
+import { ENV_DEFAULTS, detectEnvMode, type EnvMode } from '@/utils/envMode';
 import type { KeylimeSettings, CertificateSettings } from '@/api/settings';
 import { TIME_RANGES } from '@/types';
 
@@ -70,23 +71,6 @@ export function Settings() {
     queryFn: () => settingsApi.getCertificates(),
     select: (res) => res.data as unknown as CertificateSettings,
   });
-
-  // Environment mode defaults
-  const ENV_DEFAULTS = {
-    mock: { backend: 'http://localhost:8080', verifier: 'http://localhost:3000', registrar: 'http://localhost:3001' },
-    production: { backend: 'http://localhost:8080', verifier: 'https://localhost:8881', registrar: 'https://localhost:8891' },
-  } as const;
-
-  type EnvMode = 'mock' | 'production';
-
-  const detectEnvMode = (backend: string, verifier: string, registrar: string): EnvMode => {
-    if (
-      backend === ENV_DEFAULTS.mock.backend &&
-      verifier === ENV_DEFAULTS.mock.verifier &&
-      registrar === ENV_DEFAULTS.mock.registrar
-    ) return 'mock';
-    return 'production';
-  };
 
   const [envMode, setEnvMode] = useState<EnvMode>('production');
   const [envModeDetected, setEnvModeDetected] = useState(false);

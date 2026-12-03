@@ -1,11 +1,13 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import type { EnvMode } from '@/utils/envMode';
 import type { IntegrationService, ServiceStatus } from '@/types';
 
 interface TopologyViewProps {
   backendService: IntegrationService | null;
   services: IntegrationService[];
   backendUp: boolean;
+  envMode: EnvMode;
 }
 
 const STATUS_BORDER_COLOR: Record<ServiceStatus, string> = {
@@ -47,10 +49,11 @@ function extractSshHost(endpoint: string): string {
 
 interface TopologyNodeProps {
   service: IntegrationService;
+  envMode: EnvMode;
   nodeRef?: (el: HTMLDivElement | null) => void;
 }
 
-function TopologyNode({ service, nodeRef }: TopologyNodeProps) {
+function TopologyNode({ service, envMode, nodeRef }: TopologyNodeProps) {
   const { canWrite } = useAuth();
   const normalizedStatus = service.status.toLowerCase() as ServiceStatus;
   const borderColor = STATUS_BORDER_COLOR[normalizedStatus] ?? 'var(--color-border)';
@@ -113,7 +116,7 @@ function TopologyNode({ service, nodeRef }: TopologyNodeProps) {
           {service.latency_ms}ms
         </div>
       )}
-      {canWrite() && (
+      {envMode === 'production' && canWrite() && (
         <a
           href={`ssh://${sshHost}`}
           className="topology-node__ssh-btn"
@@ -142,7 +145,7 @@ function TopologyNode({ service, nodeRef }: TopologyNodeProps) {
 
 const ARROW_HEIGHT = 48;
 
-export function TopologyView({ backendService, services, backendUp }: TopologyViewProps) {
+export function TopologyView({ backendService, services, backendUp, envMode }: TopologyViewProps) {
   const servicesRowRef = useRef<HTMLDivElement>(null);
   const serviceNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const [connectorWidth, setConnectorWidth] = useState(0);
@@ -184,7 +187,7 @@ export function TopologyView({ backendService, services, backendUp }: TopologyVi
     <div role="img" aria-label="Service topology diagram">
       {backendService && (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          <TopologyNode service={backendService} />
+          <TopologyNode service={backendService} envMode={envMode} />
         </div>
       )}
 
@@ -233,7 +236,7 @@ export function TopologyView({ backendService, services, backendUp }: TopologyVi
             }}
           >
             {services.map((svc) => (
-              <TopologyNode key={svc.name} service={svc} nodeRef={setServiceRef(svc.name)} />
+              <TopologyNode key={svc.name} service={svc} envMode={envMode} nodeRef={setServiceRef(svc.name)} />
             ))}
           </div>
         </div>
