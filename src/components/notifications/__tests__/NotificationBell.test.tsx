@@ -164,4 +164,57 @@ describe('NotificationBell', () => {
       ),
     );
   });
+
+  it('renders the bell with data for anonymous users', async () => {
+    useAuthStore.setState({ user: null, isAuthenticated: false });
+    listMock.mockResolvedValue({ data: { ...emptyPage(), items: [notification()] } } as never);
+    renderBell();
+
+    const bell = await screen.findByRole('button', { name: '1 unread notifications' });
+    fireEvent.click(bell);
+    expect(await screen.findByText('Agent stopped responding')).toBeInTheDocument();
+  });
+
+  it('hides the bell when the backend rejects anonymous access', async () => {
+    useAuthStore.setState({ user: null, isAuthenticated: false });
+    listMock.mockRejectedValue({ response: { status: 401 } } as never);
+    renderBell();
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /notifications/i })).toBeNull(),
+    );
+    expect(markReadMock).not.toHaveBeenCalled();
+  });
+
+  it('does not render the mark-read affordance for the viewer role', async () => {
+    useAuthStore.setState({
+      user: { id: '2', name: 'View User', role: 'viewer' },
+      isAuthenticated: true,
+    });
+    listMock.mockResolvedValue({ data: { ...emptyPage(), items: [notification()] } } as never);
+    renderBell();
+
+    fireEvent.click(await screen.findByRole('button', { name: '1 unread notifications' }));
+    expect(await screen.findByText('Agent stopped responding')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /mark notification/i })).toBeNull();
+    expect(markReadMock).not.toHaveBeenCalled();
+  });
+
+  it('rolls back the optimistic read when marking fails', async () => {
+    listMock.mockImplementation(async () => ({
+      data: {
+        ...emptyPage(),
+        items: [notification(), notification({ id: 'notif-2' })],
+      },
+    } as never));
+    markReadMock.mockRejectedValue({ response: { status: 403 } } as never);
+    renderBell();
+
+    fireEvent.click(await screen.findByRole('button', { name: '2 unread notifications' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark notification notif-1 as read' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '2 unread notifications' })).toBeInTheDocument(),
+    );
+  });
 });

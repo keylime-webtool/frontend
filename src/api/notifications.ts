@@ -3,7 +3,12 @@ import type { NotificationListParams, NotificationRecord, PaginatedResponse } fr
 
 export const notificationsApi = {
   list(params?: NotificationListParams) {
-    return apiClient.get<PaginatedResponse<NotificationRecord>>('/alerts/notifications', { params });
+    return apiClient.get<PaginatedResponse<NotificationRecord>>('/alerts/notifications', {
+      params,
+      // Everyone-RBAC endpoint: an anonymous 401 (strict-mode backend)
+      // hides the feature rather than redirecting to login.
+      skipAuthRedirect: true,
+    });
   },
 
   markRead(notificationId: string) {
