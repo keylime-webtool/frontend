@@ -20,6 +20,8 @@ vi.mock('@/api/agents', () => ({
         state: 'GET_QUOTE',
         attestation_mode: 'Pull',
         tpm_policy: '{"0":["0xabcd"],"mask":"0x1"}',
+        severity_level: 2,
+        last_event_id: 'qoute_validation.quote_validation',
       },
     }),
     timeline: vi.fn().mockResolvedValue({ data: [] }),
@@ -44,6 +46,38 @@ vi.mock('@/api/agents', () => ({
 vi.mock('@/api/client', () => ({
   default: { get: vi.fn() },
   getBackendUrl: () => 'http://localhost:8080',
+}));
+
+vi.mock('@/api/notifications', () => ({
+  notificationsApi: {
+    list: vi.fn().mockResolvedValue({
+      data: {
+        items: [
+          {
+            id: 'notif-1',
+            keylime_type: 'comm_error',
+            agent_id: 'agent-001',
+            event_id: 'comm_error.agent_status',
+            severity_label: 'error',
+            context: { message: 'Agent stopped responding' },
+            meta_data: null,
+            source_channel: 'zeromq',
+            event_time: '2026-12-01T10:00:00Z',
+            received_at: '2026-12-01T10:00:05Z',
+            signature_valid: true,
+            dedup_key: 'agent-001-comm_error',
+            read_at: null,
+            severity: 'critical',
+          },
+        ],
+        page: 1,
+        page_size: 50,
+        total_items: 1,
+        total_pages: 1,
+      },
+    }),
+    markRead: vi.fn().mockResolvedValue({ data: {} }),
+  },
 }));
 
 function renderDetail() {
@@ -214,5 +248,35 @@ describe('AgentDetailPage', () => {
     } as never);
     renderDetail();
     expect(await screen.findByText('No TPM policy configured')).toBeInTheDocument();
+  });
+
+  it('renders last failure event severity and event id', async () => {
+    renderDetail();
+    expect(await screen.findByText('qoute_validation.quote_validation')).toBeInTheDocument();
+    const overview = screen.getByText('Last Failure Event').closest('div')!;
+    expect(overview.textContent).toContain('critical');
+  });
+
+  it('renders dash placeholders when last failure event fields are null', async () => {
+    const { agentsApi } = await import('@/api/agents');
+    vi.mocked(agentsApi.get).mockResolvedValueOnce({
+      data: {
+        id: 'agent-001', ip: '10.0.0.1', port: 9002,
+        state: 'GET_QUOTE', attestation_mode: 'Pull',
+        tpm_policy: null, severity_level: null, last_event_id: null,
+      },
+    } as never);
+    renderDetail();
+    expect(await screen.findByText('agent-001'));
+    const overview = screen.getByText('Last Failure Event').closest('div')!;
+    expect(overview.textContent).toContain('—');
+    expect(screen.queryByText('qoute_validation.quote_validation')).toBeNull();
+  });
+
+  it('renders recent notifications for the agent', async () => {
+    renderDetail();
+    expect(await screen.findByText('Agent stopped responding')).toBeInTheDocument();
+    const { notificationsApi } = await import('@/api/notifications');
+    expect(notificationsApi.list).toHaveBeenCalledWith({ agent_id: 'agent-001' });
   });
 });

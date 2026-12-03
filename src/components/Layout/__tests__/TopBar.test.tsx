@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TopBar } from '../TopBar';
 import { useAuthStore } from '@/store/authStore';
 import { useVisualizationStore } from '@/store/visualizationStore';
@@ -15,6 +16,13 @@ vi.mock('react-router', async () => {
 vi.mock('@/api/auth', () => ({
   authApi: {
     logout: vi.fn().mockResolvedValue({ data: null }),
+  },
+}));
+
+vi.mock('@/api/notifications', () => ({
+  notificationsApi: {
+    list: vi.fn().mockResolvedValue({ data: { items: [], page: 1, page_size: 50, total_items: 0, total_pages: 0 } }),
+    markRead: vi.fn().mockResolvedValue({ data: {} }),
   },
 }));
 
@@ -37,10 +45,13 @@ function renderTopBar(props?: Partial<Parameters<typeof TopBar>[0]>) {
     onTimeRangeChange: vi.fn(),
     onToggleSidebar: vi.fn(),
   };
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MemoryRouter>
-      <TopBar {...defaults} {...props} />
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <TopBar {...defaults} {...props} />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 

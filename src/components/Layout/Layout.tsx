@@ -2,6 +2,8 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { Outlet } from 'react-router';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
+import { ToastProvider } from '@/components/notifications/ToastProvider';
+import { NotificationProvider } from '@/components/notifications/NotificationProvider';
 import { useVisualizationStore } from '@/store/visualizationStore';
 import './Layout.css';
 
@@ -46,19 +48,23 @@ export function Layout() {
   const style = { '--sidebar-width': `${sidebarCollapsed ? 0 : sidebarWidth}px` } as React.CSSProperties;
 
   return (
-    <div className={`layout${sidebarCollapsed ? ' layout--sidebar-collapsed' : ''}`} style={style}>
-      <Sidebar />
-      {!sidebarCollapsed && <div className="layout__resize-handle" onMouseDown={onMouseDown} />}
-      <div className="layout__main">
-        <TopBar
-          selectedTimeRange={timeRange}
-          onTimeRangeChange={setTimeRange}
-          onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
-        />
-        <main className="layout__content">
-          <Outlet context={{ timeRange }} />
-        </main>
-      </div>
-    </div>
+    <ToastProvider>
+      <NotificationProvider>
+        <div className={`layout${sidebarCollapsed ? ' layout--sidebar-collapsed' : ''}`} style={style}>
+          <Sidebar />
+          {!sidebarCollapsed && <div className="layout__resize-handle" onMouseDown={onMouseDown} />}
+          <div className="layout__main">
+            <TopBar
+              selectedTimeRange={timeRange}
+              onTimeRangeChange={setTimeRange}
+              onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+            />
+            <main className="layout__content">
+              <Outlet context={{ timeRange }} />
+            </main>
+          </div>
+        </div>
+      </NotificationProvider>
+    </ToastProvider>
   );
 }

@@ -20,6 +20,7 @@ export const ALERT_TYPE_COLORS: Record<string, string> = {
   service_down: '#d93025',
   rate_limit: '#4285f4',
   clock_skew: '#00897b',
+  agent_unresponsive: '#c5221f',
 };
 
 export const ALERT_FALLBACK_COLOR = '#bdbdbd';

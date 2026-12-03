@@ -2,9 +2,13 @@ import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { NotificationList } from '@/components/notifications/NotificationList';
 import { useFormatTimestamp } from '@/store/visualizationStore';
 import { agentsApi } from '@/api/agents';
+import { notificationsApi } from '@/api/notifications';
+import { useMarkNotificationRead } from '@/hooks/useMarkNotificationRead';
 import { humanizeLabel } from '@/utils/humanize';
+import { keylimeSeverityLabel } from '@/utils/notificationDisplay';
 import type { Certificate, CertificateType } from '@/types';
 
 interface AgentDetail {
@@ -13,6 +17,8 @@ interface AgentDetail {
   port: number;
   state: string;
   attestation_mode: string;
+  severity_level?: number | null;
+  last_event_id?: string | null;
   [key: string]: unknown;
 }
 
@@ -75,6 +81,10 @@ export function AgentDetailPage() {
         </div>
       </div>
 
+      <FailureEventOverview severityLevel={agent.severity_level} lastEventId={agent.last_event_id} />
+
+      <RecentNotifications agentId={id!} />
+
       <div className="tabs" role="tablist">
         {TABS.map((tab) => (
           <button
@@ -92,6 +102,54 @@ export function AgentDetailPage() {
       <div className="section">
         <TabContent tab={activeTab} agentId={id!} agent={agent} />
       </div>
+    </div>
+  );
+}
+
+function FailureEventOverview({
+  severityLevel,
+  lastEventId,
+}: {
+  severityLevel?: number | null;
+  lastEventId?: string | null;
+}) {
+  const severityLabel = keylimeSeverityLabel(severityLevel);
+
+  return (
+    <div className="section" style={{ marginBottom: '20px' }}>
+      <h3 className="section__title">Last Failure Event</h3>
+      <div className="cert-detail__grid">
+        <div className="cert-detail__field">
+          <div className="cert-detail__label">Severity</div>
+          <div className="cert-detail__value">{severityLabel ?? '—'}</div>
+        </div>
+        <div className="cert-detail__field">
+          <div className="cert-detail__label">Event</div>
+          <div className="cert-detail__value cert-detail__value--mono">{lastEventId ?? '—'}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RecentNotifications({ agentId }: { agentId: string }) {
+  const markRead = useMarkNotificationRead();
+
+  const { data } = useQuery({
+    queryKey: ['notifications', 'agent', agentId],
+    queryFn: () => notificationsApi.list({ agent_id: agentId }),
+    select: (res) => res.data,
+  });
+
+  const notifications = data?.items ?? [];
+
+  return (
+    <div className="section" style={{ marginBottom: '20px' }}>
+      <h3 className="section__title">Recent Notifications</h3>
+      <NotificationList
+        notifications={notifications}
+        onMarkRead={(notification) => markRead.mutate(notification.id)}
+      />
     </div>
   );
 }
