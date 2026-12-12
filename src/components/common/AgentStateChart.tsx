@@ -8,9 +8,12 @@ import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { AGENT_STATE_COLORS } from '@/constants/colors';
 import { createPieLabelRenderer } from '@/utils/pieLabel';
 
+// Pull-mode states that render with the striped-pattern fill; the two
+// retry states stripe like their base states (constants/keylimeStates),
+// while the transient START/SAVED states stay solid-filled.
 const PULL_STATES = new Set([
-  'GET_QUOTE', 'PROVIDE_V', 'REGISTERED', 'FAILED',
-  'RETRY', 'TERMINATED', 'INVALID_QUOTE', 'TENANT_FAILED',
+  'GET_QUOTE', 'GET_QUOTE_RETRY', 'PROVIDE_V', 'PROVIDE_V_RETRY',
+  'REGISTERED', 'FAILED', 'TERMINATED', 'INVALID_QUOTE', 'TENANT_FAILED',
 ]);
 
 interface StateEntry {

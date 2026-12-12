@@ -20,7 +20,9 @@ describe('StatusBadge', () => {
     const { container: c2 } = render(<StatusBadge label="failed" />);
     expect(c2.firstChild).toHaveClass('status-badge--danger');
 
-    const { container: c3 } = render(<StatusBadge label="retry" />);
+    // Retry states now arrive distinctly, never as the legacy collapsed
+    // 'retry' value (SDD 3.3.3).
+    const { container: c3 } = render(<StatusBadge label="get_quote_retry" />);
     expect(c3.firstChild).toHaveClass('status-badge--warning');
 
     const { container: c4 } = render(<StatusBadge label="terminated" />);

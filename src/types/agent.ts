@@ -1,15 +1,12 @@
-export type AgentState =
-  | 'registered'
-  | 'start'
-  | 'saved'
-  | 'get_quote'
-  | 'provide_v'
-  | 'failed'
-  | 'retry'
-  | 'terminated'
-  | 'invalid_quote'
-  | 'tenant_failed'
-  | 'timeout';
+/**
+ * Canonical agent state union — defined next to its source of truth in
+ * `constants/keylimeStates.ts` (all 11 pull-mode `states.py` states plus
+ * the push-mode states), and re-exported here for the existing
+ * `@/types` import sites.
+ */
+import type { AgentState } from '@/constants/keylimeStates';
+
+export type { AgentState };
 
 export type ApiVersion = 'v2_pull' | 'v3_push';
 

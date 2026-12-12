@@ -1,3 +1,5 @@
+import type { AgentState } from '@/constants/keylimeStates';
+
 /** Envelope every Keylime REST service wraps responses in. */
 export interface KeylimeEnvelope<TResults> {
   code: number;
@@ -54,8 +56,8 @@ export interface DirectAgentRow {
   id: string;
   ip: string;
   port: number | null;
-  /** Uppercase state name (constants/keylimeStates). */
-  state: string;
+  /** Canonical UPPERCASE state name (constants/keylimeStates). */
+  state: AgentState;
   operational_state: number;
   /** ISO timestamp derived from the Verifier's epoch-seconds field. */
   last_attestation: string | null;

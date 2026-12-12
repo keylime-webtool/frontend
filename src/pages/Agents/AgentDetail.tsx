@@ -11,6 +11,8 @@ import { DirectAgentActions } from './DirectAgentActions';
 import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { useMarkNotificationRead } from '@/hooks/useMarkNotificationRead';
 import { useAuth } from '@/hooks/useAuth';
+import { agentStateLabel } from '@/constants/keylimeStates';
+import { agentStateVariant } from '@/constants/agentStateVariants';
 import { humanizeLabel } from '@/utils/humanize';
 import { keylimeSeverityLabel } from '@/utils/notificationDisplay';
 import type { Certificate, CertificateType, NotificationRecord } from '@/types';
@@ -105,7 +107,7 @@ export function AgentDetailPage() {
         <div>
           <h1 className="page-header__title" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <span style={{ fontFamily: 'monospace', fontSize: '20px' }}>{agent.id ?? id}</span>
-            <StatusBadge label={agent.state} />
+            <StatusBadge label={agentStateLabel(agent.state)} variant={agentStateVariant(agent.state)} />
           </h1>
           <p className="page-header__subtitle">
             {agent.ip}:{agent.port}

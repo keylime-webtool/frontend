@@ -71,4 +71,42 @@ describe('agentsApi', () => {
     await agentsApi.raw('xyz');
     expect(mockGet).toHaveBeenCalledWith('/agents/xyz/raw');
   });
+
+  describe('standard-mode boundary: state canonicalization (SDD 3.3.3)', () => {
+    it('canonicalizes states in paginated list responses', async () => {
+      mockGet.mockResolvedValueOnce({
+        data: {
+          items: [
+            { id: 'a1', state: 'RETRY' },
+            { id: 'a2', state: 'failed' },
+            { id: 'a3', state: 'GET_QUOTE' },
+            { id: 'a4', state: 'not-a-state' },
+          ],
+          total_pages: 1,
+        },
+      });
+      const res = await agentsApi.list({ page: 1 });
+      expect(res.data.items.map((item: { state: string }) => item.state)).toEqual([
+        'GET_QUOTE_RETRY', 'FAILED', 'GET_QUOTE', 'UNKNOWN',
+      ]);
+    });
+
+    it('canonicalizes states in search array responses', async () => {
+      mockGet.mockResolvedValueOnce({ data: [{ id: 'a1', state: 'provide_v_retry' }] });
+      const res = await agentsApi.search('x');
+      expect(res.data[0].state).toBe('PROVIDE_V_RETRY');
+    });
+
+    it('canonicalizes the state of a single agent response', async () => {
+      mockGet.mockResolvedValueOnce({ data: { id: 'a1', state: 'tenant_failed' } });
+      const res = await agentsApi.get('a1');
+      expect(res.data.state).toBe('TENANT_FAILED');
+    });
+
+    it('passes responses without agent states through untouched', async () => {
+      mockGet.mockResolvedValueOnce({ data: { entries: [{ pcr: 22 }] } });
+      const res = await agentsApi.timeline('a1');
+      expect(res.data).toEqual({ entries: [{ pcr: 22 }] });
+    });
+  });
 });

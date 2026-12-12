@@ -10,6 +10,8 @@ import type { DirectAgentRow } from '@/api/direct/types';
 import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { useAuth } from '@/hooks/useAuth';
 import { useFormatTimestamp } from '@/store/visualizationStore';
+import { agentStateLabel, STATE_FILTER_OPTIONS, stateMatchesFilter } from '@/constants/keylimeStates';
+import { agentStateVariant } from '@/constants/agentStateVariants';
 import type { AgentListParams } from '@/types';
 import { AddAgentForm } from './AddAgentForm';
 
@@ -81,11 +83,11 @@ export function AgentList() {
     }
     const rawItems: unknown = isPaginated(data) ? data.items : data;
     const allItems: AgentRow[] = Array.isArray(rawItems) ? (rawItems as AgentRow[]) : [];
-    const isMultiState = stateFilter.includes(',');
     let filtered = allItems;
-    if (isMultiState) {
-      const states = new Set(stateFilter.split(','));
-      filtered = filtered.filter((row) => states.has(row.state));
+    if (stateFilter) {
+      // SDD 3.3.3 grouped match — applies to single and multi-state alike.
+      const options = stateFilter.split(',');
+      filtered = filtered.filter((row) => options.some((option) => stateMatchesFilter(row.state, option)));
     }
     if (modeFilter) filtered = filtered.filter((row) => row.attestation_mode === modeFilter);
     return filtered;
@@ -185,14 +187,9 @@ export function AgentList() {
         >
           <option value="">All states</option>
           <optgroup label="Pull Mode">
-            <option value="GET_QUOTE">Get Quote</option>
-            <option value="PROVIDE_V">Provide V</option>
-            <option value="REGISTERED">Registered</option>
-            <option value="FAILED">Failed</option>
-            <option value="RETRY">Retry</option>
-            <option value="TERMINATED">Terminated</option>
-            <option value="INVALID_QUOTE">Invalid Quote</option>
-            <option value="TENANT_FAILED">Tenant Failed</option>
+            {STATE_FILTER_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
           </optgroup>
           {!isDirectMode && (
             <optgroup label="Push Mode">
@@ -296,8 +293,8 @@ interface DirectFilterArgs {
 function filterDirectRows(rows: DirectAgentRow[], { search, stateFilter, page }: DirectFilterArgs): AgentRow[] {
   let filtered: DirectAgentRow[] = rows;
   if (stateFilter) {
-    const states = new Set(stateFilter.split(',').map((state) => state.toUpperCase()));
-    filtered = filtered.filter((row) => states.has(row.state.toUpperCase()));
+    const options = stateFilter.split(',');
+    filtered = filtered.filter((row) => options.some((option) => stateMatchesFilter(row.state, option)));
   }
   const needle = search.trim().toLowerCase();
   if (needle) {
@@ -345,7 +342,10 @@ function stateColumn(): DataTableColumn<AgentRow> {
     key: 'state',
     header: 'State',
     sortable: true,
-    render: (row: AgentRow) => <StatusBadge label={row.state} />,
+    // STATE_REPRESENTATIONS labels (badges); variant from the exhaustive map.
+    render: (row: AgentRow) => (
+      <StatusBadge label={agentStateLabel(row.state)} variant={agentStateVariant(row.state)} />
+    ),
   };
 }
 

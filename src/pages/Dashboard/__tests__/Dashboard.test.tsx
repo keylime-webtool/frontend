@@ -201,4 +201,24 @@ describe('Dashboard', () => {
     // 5 attested, 1 fail + 2 timeout → success = 2/5 = 40%
     expect(await screen.findByText('40.00%')).toBeInTheDocument();
   });
+
+  it('counts retrying agents as attesting with their base states (FR-104 KPI parity)', async () => {
+    const { agentsApi } = await import('@/api/agents');
+    vi.mocked(agentsApi.list).mockResolvedValueOnce({
+      data: {
+        items: [
+          { id: 'a1', state: 'GET_QUOTE', attestation_mode: 'Pull' },
+          { id: 'a2', state: 'GET_QUOTE_RETRY', attestation_mode: 'Pull' },
+          { id: 'a3', state: 'PROVIDE_V_RETRY', attestation_mode: 'Pull' },
+          { id: 'a4', state: 'FAILED', attestation_mode: 'Pull' },
+        ],
+        total_items: 4,
+      },
+    } as never);
+    renderDashboard();
+    // Retry agents are in the attesting bucket and not punished as
+    // failures: (4 - 1 failed) / 4 = 75%.
+    expect(await screen.findByText('75.00%')).toBeInTheDocument();
+    expect(screen.getByText('1')).toBeInTheDocument();
+  });
 });
