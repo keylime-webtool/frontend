@@ -79,13 +79,33 @@ when a token expires mid-session. Sign out calls `POST /api/auth/logout`
 > contract above; end-to-end verification is pending the backend SR-001
 > task.
 
+## Connection Modes
+
+The Settings page offers three environment segments (FR-074 / FR-102):
+
+- **Mock / Production** — the SPA talks to the webtool backend, which in
+  turn queries the Keylime Verifier and Registrar. These modes are managed
+  through the backend settings API plus the browser-stored backend URL.
+- **Direct** — a backend-less topology (FR-102–FR-108): the browser talks
+  straight to the Keylime Verifier (`/v2.0/agents`) and Registrar
+  (`/v2.0/agents`) REST APIs over mTLS using the client certificate
+  imported into the browser/OS keystore (SR-032). The mode flag and the
+  Verifier/Registrar URLs persist in `localStorage` (`directMode`,
+  `directVerifierUrl`, `directRegistrarUrl`); no backend request is ever
+  issued while it is active. Reads refresh by polling (no WebSocket), KPIs
+  are computed client-side, and capability-gated views (Policies, Alerts,
+  Attestations, Certificates, Performance, Audit Log) render an
+  "Unavailable in Direct Mode" placeholder, including for deep links.
+  Deployments should be same-origin to avoid CORS (NFR-030); the private
+  key never passes through the app (FR-107).
+
 ## Project Structure
 
 ```
 src/
-  api/          - API client modules (Axios)
+  api/          - API client modules (Axios; src/api/direct uses fetch for Direct Mode)
   components/   - Reusable UI components (Layout, DataTable, KpiCard, etc.)
-  hooks/        - Custom React hooks (auth, WebSocket)
+  hooks/        - Custom React hooks (auth, WebSocket, connection mode)
   pages/        - Page components for each module
   store/        - Zustand state stores
   types/        - TypeScript type definitions

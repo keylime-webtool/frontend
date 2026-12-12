@@ -5,6 +5,7 @@ import { useQuery, QueryClient, QueryClientProvider } from '@tanstack/react-quer
 import { NotificationProvider } from '../NotificationProvider';
 import { ToastProvider } from '../ToastProvider';
 import { useAuthStore } from '@/store/authStore';
+import { useConnectionModeStore } from '@/store/connectionModeStore';
 import type { NotificationRecord } from '@/types';
 
 interface CapturedWebSocketOptions {
@@ -92,6 +93,20 @@ describe('NotificationProvider', () => {
     useAuthStore.setState({ user: null, isAuthenticated: false });
     renderProvider();
     expect(wsOptions?.enabled).toBe(false);
+  });
+
+  it('does not connect in Direct Mode even when authenticated (NFR-021, FR-104)', () => {
+    useConnectionModeStore.setState({
+      mode: 'direct',
+      verifierUrl: 'https://verifier:8881',
+      registrarUrl: 'https://registrar:8891',
+    });
+    try {
+      renderProvider();
+      expect(wsOptions?.enabled).toBe(false);
+    } finally {
+      useConnectionModeStore.setState({ mode: 'production', verifierUrl: '', registrarUrl: '' });
+    }
   });
 
   it('invalidates notifications queries on notification.created', async () => {

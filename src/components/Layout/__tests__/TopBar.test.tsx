@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TopBar } from '../TopBar';
 import { useAuthStore } from '@/store/authStore';
 import { useVisualizationStore } from '@/store/visualizationStore';
+import { useConnectionModeStore } from '@/store/connectionModeStore';
 import type { User } from '@/types';
 
 const mockNavigate = vi.fn();
@@ -188,5 +189,41 @@ describe('TopBar', () => {
     const form = screen.getByLabelText('Search agents').closest('form')!;
     fireEvent.submit(form);
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('TopBar in Direct Mode (FR-106, SR-032)', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: admin, isAuthenticated: true });
+    useConnectionModeStore.setState({
+      mode: 'direct',
+      verifierUrl: 'https://verifier:8881',
+      registrarUrl: 'https://registrar:8891',
+    });
+  });
+
+  it('shows the persistent Direct Mode indicator', () => {
+    renderTopBar();
+    expect(screen.getByText('Direct Mode')).toBeInTheDocument();
+  });
+
+  it('hides dashboard auth and RBAC surfaces', () => {
+    renderTopBar();
+    expect(screen.queryByText('Jane Doe')).toBeNull();
+    expect(screen.queryByText('admin')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('does not show a Sign in entry point for anonymous users', () => {
+    useAuthStore.setState({ user: null, isAuthenticated: false });
+    renderTopBar();
+    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
+  });
+
+  it('keeps non-auth controls available', () => {
+    renderTopBar();
+    expect(screen.getByLabelText('Settings')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search agents')).toBeInTheDocument();
+    expect(screen.getByText('24h')).toBeInTheDocument();
   });
 });

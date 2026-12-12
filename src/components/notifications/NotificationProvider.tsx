@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
+import { useIsDirectMode } from '@/hooks/useConnectionMode';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { useToasts } from './ToastContext';
 import type { NotificationRecord } from '@/types';
@@ -21,11 +22,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const queryClient = useQueryClient();
   const { showToast } = useToasts();
   const { isAuthenticated } = useAuth();
+  // NFR-021 / FR-104: WebSocket channels are backend-only; Direct Mode
+  // relies exclusively on polling, so the socket must never connect.
+  const isDirectMode = useIsDirectMode();
   const recentToastKeysRef = useRef<Map<string, number>>(new Map());
 
   useWebSocket({
     channel: NOTIFICATIONS_CHANNEL,
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && !isDirectMode,
     onMessage: (data) => {
       const notification = asNotificationCreated(data);
       if (!notification) return;

@@ -5,9 +5,13 @@ import { DataTable } from '@/components/common/DataTable';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { AgentStateChart } from '@/components/common/AgentStateChart';
 import { agentsApi } from '@/api/agents';
+import { useDirectAgentFleet } from '@/api/direct/hooks';
+import type { DirectAgentRow } from '@/api/direct/types';
+import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { useAuth } from '@/hooks/useAuth';
 import { useFormatTimestamp } from '@/store/visualizationStore';
 import type { AgentListParams } from '@/types';
+import { AddAgentForm } from './AddAgentForm';
 
 interface PaginatedAgentData {
   items: AgentRow[];
@@ -18,38 +22,49 @@ function isPaginated(data: unknown): data is PaginatedAgentData {
   return data != null && typeof data === 'object' && 'items' in data;
 }
 
+/**
+ * Backend rows provide attestation_mode/failure_count; Direct rows carry
+ * only what the Verifier reports, so no field is fabricated (FR-104).
+ */
 interface AgentRow {
   id: string;
   ip: string;
   port: number | null;
   state: string;
-  attestation_mode: string;
+  attestation_mode?: string;
   last_attestation: string | null;
-  failure_count: number;
+  failure_count?: number;
+  severity_level?: number | null;
   [key: string]: unknown;
 }
+
+const DIRECT_PAGE_SIZE = 25;
 
 export function AgentList() {
   const navigate = useNavigate();
   const { canWrite } = useAuth();
   const fmtTs = useFormatTimestamp();
+  const { isDirectMode, isBackendMode } = useConnectionMode();
   const [searchParams, setSearchParams] = useSearchParams();
   const [page, setPage] = useState(1);
+  const [showAddForm, setShowAddForm] = useState(false);
 
   const search = useMemo(() => searchParams.get('q') ?? '', [searchParams]);
   const stateFilter = useMemo(() => searchParams.get('state') ?? '', [searchParams]);
   const modeFilter = useMemo(() => searchParams.get('mode') ?? '', [searchParams]);
 
-  const isSearchMode = search.trim().length > 0;
-  const isMultiState = stateFilter.includes(',');
+  const isBackendSearch = isBackendMode && search.trim().length > 0;
+
+  const directFleet = useDirectAgentFleet();
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['agents', page, stateFilter, modeFilter, search],
     queryFn: async () => {
-      if (isSearchMode) {
+      if (isBackendSearch) {
         const res = await agentsApi.search(search.trim());
         return res.data;
       }
+      const isMultiState = stateFilter.includes(',');
       const res = await agentsApi.list({
         page,
         per_page: 25,
@@ -57,84 +72,74 @@ export function AgentList() {
       });
       return res.data;
     },
+    enabled: isBackendMode,
   });
 
-  const rawItems: unknown = isPaginated(data) ? data.items : data;
-  const allItems: AgentRow[] = Array.isArray(rawItems) ? (rawItems as AgentRow[]) : [];
-  let items = allItems;
-  if (isMultiState) {
-    const states = new Set(stateFilter.split(','));
-    items = items.filter((a) => states.has(a.state));
-  }
-  if (modeFilter) items = items.filter((a) => a.attestation_mode === modeFilter);
-  const totalPages = isPaginated(data) ? data.total_pages : 1;
+  const items = useMemo(() => {
+    if (isDirectMode) {
+      return filterDirectRows(directFleet.data ?? [], { search, stateFilter, page });
+    }
+    const rawItems: unknown = isPaginated(data) ? data.items : data;
+    const allItems: AgentRow[] = Array.isArray(rawItems) ? (rawItems as AgentRow[]) : [];
+    const isMultiState = stateFilter.includes(',');
+    let filtered = allItems;
+    if (isMultiState) {
+      const states = new Set(stateFilter.split(','));
+      filtered = filtered.filter((row) => states.has(row.state));
+    }
+    if (modeFilter) filtered = filtered.filter((row) => row.attestation_mode === modeFilter);
+    return filtered;
+  }, [isDirectMode, directFleet.data, data, search, stateFilter, modeFilter, page]);
 
-  const columns = [
-    {
-      key: 'id',
-      header: 'Agent ID',
-      sortable: true,
-      render: (row: AgentRow) => (
-        <Link to={`/agents/${row.id}`} style={{ fontFamily: 'monospace', fontSize: '13px' }}>
-          {row.id}
-        </Link>
-      ),
-    },
-    {
-      key: 'ip',
-      header: 'IP:Port',
-      sortable: true,
-      render: (row: AgentRow) => (
-        <span>{row.ip}{row.port != null && row.port > 0 ? `:${row.port}` : ''}</span>
-      ),
-    },
-    { key: 'attestation_mode', header: 'Mode', sortable: true },
-    {
-      key: 'state',
-      header: 'State',
-      sortable: true,
-      render: (row: AgentRow) => <StatusBadge label={row.state} />,
-    },
-    {
-      key: 'last_attestation',
-      header: 'Last Attestation',
-      sortable: true,
-      render: (row: AgentRow) => <span>{fmtTs(row.last_attestation)}</span>,
-    },
-    { key: 'failure_count', header: 'Failures', sortable: true },
-  ];
+  const totalPages = isDirectMode
+    ? Math.max(1, Math.ceil((directFleet.data?.length ?? 0) / DIRECT_PAGE_SIZE))
+    : (isPaginated(data) ? data.total_pages : 1);
+
+  const columns = isDirectMode ? directColumns(fmtTs) : backendColumns(fmtTs);
+
+  const loading = isDirectMode ? directFleet.isLoading : isLoading;
+  const loadError = isDirectMode ? directFleet.error : error;
 
   return (
     <div>
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
           <h1 className="page-header__title">Agents</h1>
-          <p className="page-header__subtitle">Manage and monitor Keylime agents across your fleet</p>
+          <p className="page-header__subtitle">
+            {isDirectMode
+              ? 'Fleet monitored directly through the Keylime Verifier REST API'
+              : 'Manage and monitor Keylime agents across your fleet'}
+          </p>
         </div>
-        <button
-          onClick={() => {
-            setPage(1);
-            setSearchParams({});
-          }}
-          style={{
-            padding: '8px 16px',
-            fontSize: '14px',
-            fontWeight: 500,
-            border: '1px solid var(--color-border)',
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--color-surface)',
-            color: 'var(--color-text)',
-            cursor: 'pointer',
-          }}
-        >
-          Show All Agents
-        </button>
+        <div style={{ display: 'flex', gap: '12px' }}>
+          {isDirectMode && (
+            <button
+              onClick={() => setShowAddForm((visible) => !visible)}
+              style={headerButtonStyle('var(--color-primary)', 'white')}
+            >
+              {showAddForm ? 'Cancel' : 'Add Agent'}
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setPage(1);
+              setSearchParams({});
+            }}
+            style={headerButtonStyle('var(--color-surface)', 'var(--color-text)')}
+          >
+            Show All Agents
+          </button>
+        </div>
       </div>
+
+      {isDirectMode && showAddForm && (
+        <AddAgentForm onCancel={() => setShowAddForm(false)} onAdded={() => setShowAddForm(false)} />
+      )}
 
       <div className="section" style={{ display: 'flex', gap: '12px', alignItems: 'center', padding: '12px 20px' }}>
         <input
           type="search"
-          placeholder="Search by UUID, hostname, or IP..."
+          placeholder={isDirectMode ? 'Filter by UUID or IP...' : 'Search by UUID, hostname, or IP...'}
           value={search}
           onChange={(e) => {
             setPage(1);
@@ -189,51 +194,55 @@ export function AgentList() {
             <option value="INVALID_QUOTE">Invalid Quote</option>
             <option value="TENANT_FAILED">Tenant Failed</option>
           </optgroup>
-          <optgroup label="Push Mode">
-            <option value="PASS">Pass</option>
-            <option value="FAIL">Fail</option>
-            <option value="PENDING">Pending</option>
-            <option value="TIMEOUT">Timeout</option>
-          </optgroup>
+          {!isDirectMode && (
+            <optgroup label="Push Mode">
+              <option value="PASS">Pass</option>
+              <option value="FAIL">Fail</option>
+              <option value="PENDING">Pending</option>
+              <option value="TIMEOUT">Timeout</option>
+            </optgroup>
+          )}
         </select>
-        <select
-          value={modeFilter}
-          onChange={(e) => {
-            const val = e.target.value;
-            setPage(1);
-            const next = new URLSearchParams(searchParams);
-            if (val) {
-              next.set('mode', val);
-            } else {
-              next.delete('mode');
-            }
-            setSearchParams(next);
-          }}
-          style={{
-            padding: '8px 12px',
-            border: '1px solid var(--color-border)',
-            borderRadius: 'var(--radius-sm)',
-            fontSize: '14px',
-            color: 'var(--color-text)',
-            background: 'var(--color-surface)',
-          }}
-          aria-label="Filter by mode"
-        >
-          <option value="">All modes</option>
-          <option value="Pull">Pull</option>
-          <option value="Push">Push</option>
-        </select>
+        {!isDirectMode && (
+          <select
+            value={modeFilter}
+            onChange={(e) => {
+              const val = e.target.value;
+              setPage(1);
+              const next = new URLSearchParams(searchParams);
+              if (val) {
+                next.set('mode', val);
+              } else {
+                next.delete('mode');
+              }
+              setSearchParams(next);
+            }}
+            style={{
+              padding: '8px 12px',
+              border: '1px solid var(--color-border)',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: '14px',
+              color: 'var(--color-text)',
+              background: 'var(--color-surface)',
+            }}
+            aria-label="Filter by mode"
+          >
+            <option value="">All modes</option>
+            <option value="Pull">Pull</option>
+            <option value="Push">Push</option>
+          </select>
+        )}
       </div>
 
-      {isLoading ? (
+      {loading ? (
         <div className="placeholder">
           <div className="placeholder__text">Loading agents...</div>
         </div>
-      ) : error ? (
+      ) : loadError ? (
         <div className="placeholder">
           <div className="placeholder__text">Failed to load agents</div>
           <div className="placeholder__subtext" style={{ color: 'var(--color-danger, #ea4335)' }}>
-            {(error as Error).message || 'Could not reach the backend. Check Settings and Integrations.'}
+            {(loadError as Error).message || 'Could not reach the Keylime services. Check Settings and Integrations.'}
           </div>
         </div>
       ) : (
@@ -243,7 +252,7 @@ export function AgentList() {
             data={items}
             keyField="id"
             onRowClick={(row) => navigate(`/agents/${row.id}`)}
-            selectable={canWrite()}
+            selectable={!isDirectMode && canWrite()}
           />
           {totalPages > 1 && (
             <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginTop: '16px' }}>
@@ -275,4 +284,119 @@ export function AgentList() {
       </div>
     </div>
   );
+}
+
+interface DirectFilterArgs {
+  search: string;
+  stateFilter: string;
+  page: number;
+}
+
+/** Client-side filter and pagination over the polled Verifier fleet. */
+function filterDirectRows(rows: DirectAgentRow[], { search, stateFilter, page }: DirectFilterArgs): AgentRow[] {
+  let filtered: DirectAgentRow[] = rows;
+  if (stateFilter) {
+    const states = new Set(stateFilter.split(',').map((state) => state.toUpperCase()));
+    filtered = filtered.filter((row) => states.has(row.state.toUpperCase()));
+  }
+  const needle = search.trim().toLowerCase();
+  if (needle) {
+    filtered = filtered.filter((row) =>
+      row.id.toLowerCase().includes(needle) || row.ip.toLowerCase().includes(needle));
+  }
+  const startAt = (page - 1) * DIRECT_PAGE_SIZE;
+  return filtered.slice(startAt, startAt + DIRECT_PAGE_SIZE);
+}
+
+type FormatTimestamp = ReturnType<typeof useFormatTimestamp>;
+type DataTableColumn<T> = {
+  key: string;
+  header: string;
+  sortable: boolean;
+  render?: (row: T) => React.ReactNode;
+};
+
+function agentIdColumn(): DataTableColumn<AgentRow> {
+  return {
+    key: 'id',
+    header: 'Agent ID',
+    sortable: true,
+    render: (row: AgentRow) => (
+      <Link to={`/agents/${row.id}`} style={{ fontFamily: 'monospace', fontSize: '13px' }}>
+        {row.id}
+      </Link>
+    ),
+  };
+}
+
+function ipPortColumn(): DataTableColumn<AgentRow> {
+  return {
+    key: 'ip',
+    header: 'IP:Port',
+    sortable: true,
+    render: (row: AgentRow) => (
+      <span>{row.ip}{row.port != null && row.port > 0 ? `:${row.port}` : ''}</span>
+    ),
+  };
+}
+
+function stateColumn(): DataTableColumn<AgentRow> {
+  return {
+    key: 'state',
+    header: 'State',
+    sortable: true,
+    render: (row: AgentRow) => <StatusBadge label={row.state} />,
+  };
+}
+
+function lastAttestationColumn(fmtTs: FormatTimestamp): DataTableColumn<AgentRow> {
+  return {
+    key: 'last_attestation',
+    header: 'Last Attestation',
+    sortable: true,
+    render: (row: AgentRow) => <span>{fmtTs(row.last_attestation)}</span>,
+  };
+}
+
+function backendColumns(fmtTs: FormatTimestamp): DataTableColumn<AgentRow>[] {
+  return [
+    agentIdColumn(),
+    ipPortColumn(),
+    { key: 'attestation_mode', header: 'Mode', sortable: true },
+    stateColumn(),
+    lastAttestationColumn(fmtTs),
+    { key: 'failure_count', header: 'Failures', sortable: true },
+  ];
+}
+
+/**
+ * FR-104: Direct columns show only Verifier-provided data — attestation
+ * mode and failure counts are backend-derived and are not fabricated.
+ */
+function directColumns(fmtTs: FormatTimestamp): DataTableColumn<AgentRow>[] {
+  return [
+    agentIdColumn(),
+    ipPortColumn(),
+    stateColumn(),
+    lastAttestationColumn(fmtTs),
+    {
+      key: 'severity_level',
+      header: 'Severity',
+      sortable: true,
+      render: (row: AgentRow) => <span>{row.severity_level != null ? row.severity_level : '—'}</span>,
+    },
+  ];
+}
+
+function headerButtonStyle(background: string, color: string): React.CSSProperties {
+  return {
+    padding: '8px 16px',
+    fontSize: '14px',
+    fontWeight: 500,
+    border: '1px solid var(--color-border)',
+    borderRadius: 'var(--radius-sm)',
+    background,
+    color,
+    cursor: 'pointer',
+  };
 }

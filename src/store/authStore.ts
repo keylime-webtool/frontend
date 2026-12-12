@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { authApi } from '@/api/auth';
 import { decodeAuthToken, isTokenExpired } from '@/auth/jwt';
 import { clearStoredToken, getStoredToken, redirectToLogin, setStoredToken } from '@/auth/session';
+import { isDirectModeActive } from '@/store/connectionModeStore';
 import type { User, UserRole } from '@/types';
 
 const ROLE_HIERARCHY: readonly UserRole[] = ['viewer', 'operator', 'admin'];
@@ -48,6 +49,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   restoreSession: async () => {
+    // SR-032: in Direct Mode dashboard sessions, JWT refreshes, and login
+    // redirects do not exist — Keylime's client-certificate authorization
+    // is the only access-control boundary, and no backend request may fire.
+    if (isDirectModeActive()) return;
     const token = getStoredToken();
     if (!token) return;
     try {

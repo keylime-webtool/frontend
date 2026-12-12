@@ -2,6 +2,9 @@ import { NavLink } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { performanceApi } from '@/api/performance';
 import { settingsApi } from '@/api/settings';
+import { useDirectServiceProbe } from '@/api/direct/hooks';
+import { useIsDirectMode } from '@/hooks/useConnectionMode';
+import { DirectModeIndicator } from '@/components/direct/DirectModeIndicator';
 import type { IntegrationService } from '@/types';
 
 const NAV_ITEMS = [
@@ -17,7 +20,15 @@ const NAV_ITEMS = [
   { path: '/settings', label: 'Settings', icon: '\u2699' },
 ];
 
+/** FR-106: backend-dependent views are hidden from navigation in Direct Mode. */
+const DIRECT_MODE_HIDDEN_PATHS = new Set([
+  '/policies', '/alerts', '/attestations', '/certificates',
+  '/performance', '/audit',
+]);
+
 function useHasServiceDown(): boolean {
+  const isDirectMode = useIsDirectMode();
+
   const { data: backendStatus } = useQuery({
     queryKey: ['integrations', 'backend-health'],
     queryFn: async () => {
@@ -30,6 +41,7 @@ function useHasServiceDown(): boolean {
       }
     },
     refetchInterval: 1000,
+    enabled: !isDirectMode,
   });
 
   const backendUp = backendStatus?.status === 'up';
@@ -39,9 +51,15 @@ function useHasServiceDown(): boolean {
     queryFn: () => performanceApi.integrations(),
     select: (res) => res.data,
     refetchInterval: 1000,
-    enabled: backendUp,
+    enabled: !isDirectMode && backendUp,
   });
 
+  const verifierProbe = useDirectServiceProbe('verifier');
+  const registrarProbe = useDirectServiceProbe('registrar');
+
+  if (isDirectMode) {
+    return verifierProbe.data?.status === 'down' || registrarProbe.data?.status === 'down';
+  }
   if (backendStatus?.status === 'down') return true;
   const svcList: IntegrationService[] = Array.isArray(services) ? services : [];
   return svcList.some((s) => s.status.toLowerCase() === 'down');
@@ -49,6 +67,10 @@ function useHasServiceDown(): boolean {
 
 export function Sidebar() {
   const hasServiceDown = useHasServiceDown();
+  const isDirectMode = useIsDirectMode();
+  const navItems = isDirectMode
+    ? NAV_ITEMS.filter((item) => !DIRECT_MODE_HIDDEN_PATHS.has(item.path))
+    : NAV_ITEMS;
 
   return (
     <aside className="layout__sidebar">
@@ -56,8 +78,13 @@ export function Sidebar() {
         <img className="sidebar__logo-icon" src="/keylime-logo-transparent-background.svg" alt="Keylime logo" />
         Keylime Dashboard
       </NavLink>
+      {isDirectMode && (
+        <div style={{ padding: '10px 16px 0' }}>
+          <DirectModeIndicator />
+        </div>
+      )}
       <nav className="sidebar__nav" aria-label="Main navigation">
-        {NAV_ITEMS.map((item) => (
+        {navItems.map((item) => (
           <NavLink
             key={item.path}
             to={item.path}

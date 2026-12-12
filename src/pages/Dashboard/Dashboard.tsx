@@ -9,9 +9,13 @@ import { AgentStateChart } from '@/components/common/AgentStateChart';
 import { attestationsApi } from '@/api/attestations';
 import { agentsApi } from '@/api/agents';
 import { alertsApi } from '@/api/alerts';
+import { computeFleetKpis, type FleetKpis } from '@/api/direct/mapper';
+import { useDirectAgentFleet } from '@/api/direct/hooks';
+import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { useOutletContext, useNavigate } from 'react-router';
 import { useFormatTimestamp } from '@/store/visualizationStore';
 import { humanizeLabel } from '@/utils/humanize';
+import { ATTESTED_STATES, FAILED_STATES, TIMEOUT_STATES } from '@/constants/agentStates';
 import type { Alert } from '@/types';
 import {
   ALERT_SEVERITY_COLORS, ALERT_TYPE_COLORS, ALERT_STATE_COLORS, ALERT_FALLBACK_COLOR,
@@ -27,26 +31,24 @@ const ALERT_COLOR_MAPS: Record<AlertChartDimension, Record<string, string>> = {
   state: ALERT_STATE_COLORS,
 };
 
-// Agent states used to derive attestation stats as a fallback
-const FAILED_STATES = new Set([
-  'FAILED', 'INVALID_QUOTE', 'TENANT_FAILED', 'FAIL',
-]);
-const TIMEOUT_STATES = new Set(['TIMEOUT']);
-const ATTESTED_STATES = new Set([
-  'GET_QUOTE', 'PROVIDE_V', 'REGISTERED', 'PASS',
-  'FAILED', 'INVALID_QUOTE', 'TENANT_FAILED', 'FAIL', 'TIMEOUT',
-]);
-
 export function Dashboard() {
   const { timeRange } = useOutletContext<{ timeRange: string }>();
   const navigate = useNavigate();
   const fmtTs = useFormatTimestamp();
+  const { isDirectMode, isBackendMode } = useConnectionMode();
+
+  const directFleet = useDirectAgentFleet();
+  const directKpis = useMemo<FleetKpis | null>(
+    () => (isDirectMode && directFleet.data ? computeFleetKpis(directFleet.data) : null),
+    [isDirectMode, directFleet.data],
+  );
 
   const { data: agents } = useQuery({
     queryKey: ['agents', 'dashboard'],
     queryFn: () => agentsApi.list({ per_page: 100 }),
     select: (res) => res.data,
     placeholderData: keepPreviousData,
+    enabled: isBackendMode,
   });
 
   const { data: attestationSummary } = useQuery({
@@ -54,6 +56,7 @@ export function Dashboard() {
     queryFn: () => attestationsApi.summary(timeRange),
     select: (res) => res.data,
     placeholderData: keepPreviousData,
+    enabled: isBackendMode,
   });
 
   const { data: attestationTimeline } = useQuery({
@@ -61,6 +64,7 @@ export function Dashboard() {
     queryFn: () => attestationsApi.timeline(timeRange),
     select: (res) => res.data,
     placeholderData: keepPreviousData,
+    enabled: isBackendMode,
   });
 
   const timelineData = useMemo(() => {
@@ -78,6 +82,7 @@ export function Dashboard() {
     queryFn: () => alertsApi.summary(),
     select: (res) => res.data,
     placeholderData: keepPreviousData,
+    enabled: isBackendMode,
   });
 
   const { data: alertsData } = useQuery({
@@ -85,6 +90,7 @@ export function Dashboard() {
     queryFn: () => alertsApi.list({ per_page: 100 }),
     select: (res) => res.data,
     placeholderData: keepPreviousData,
+    enabled: isBackendMode,
   });
 
   const [alertChartDimension, setAlertChartDimension] = useState<AlertChartDimension>('severity');
@@ -129,42 +135,47 @@ export function Dashboard() {
       <div className="kpi-grid">
         <KpiCard
           title="Total Agents"
-          value={agents?.total_items ?? (agentItems.length || '--')}
+          value={isDirectMode ? (directKpis?.totalAgents ?? '--') : (agents?.total_items ?? (agentItems.length || '--'))}
           variant="default"
           linkTo="/agents"
         />
         <KpiCard
           title="Attestation Success Rate"
           value={
-            attestationSummary?.success_rate != null
-              ? `${attestationSummary.success_rate === 100 ? '100.0' : attestationSummary.success_rate.toFixed(2)}%`
-              : agentAttestation
-                ? `${agentAttestation.successRate === 100 ? '100.0' : agentAttestation.successRate.toFixed(2)}%`
-                : '--'
+            isDirectMode
+              ? (directKpis?.successRate != null
+                ? `${directKpis.successRate === 100 ? '100.0' : directKpis.successRate.toFixed(2)}%`
+                : '--')
+              : attestationSummary?.success_rate != null
+                ? `${attestationSummary.success_rate === 100 ? '100.0' : attestationSummary.success_rate.toFixed(2)}%`
+                : agentAttestation
+                  ? `${agentAttestation.successRate === 100 ? '100.0' : agentAttestation.successRate.toFixed(2)}%`
+                  : '--'
           }
           variant="success"
-          linkTo="/attestations"
+          linkTo={isDirectMode ? undefined : '/attestations'}
+          subtitle={isDirectMode ? 'computed client-side from the Verifier agent list' : undefined}
         />
         <KpiCard
           title="Failed Attestations"
-          value={attestationSummary?.total_failed ?? agentAttestation?.failedCount ?? '--'}
+          value={isDirectMode ? (directKpis?.failedCount ?? '--') : (attestationSummary?.total_failed ?? agentAttestation?.failedCount ?? '--')}
           variant="danger"
-          subtitle={`in last ${timeRange}`}
+          subtitle={isDirectMode ? 'agents currently in a failed state' : `in last ${timeRange}`}
           linkTo="/agents?state=FAILED,INVALID_QUOTE,TENANT_FAILED,FAIL"
         />
         <KpiCard
           title="Timed-Out Attestations"
-          value={attestationSummary?.total_timed_out ?? agentAttestation?.timedOutCount ?? '--'}
+          value={isDirectMode ? (directKpis?.timedOutCount ?? '--') : (attestationSummary?.total_timed_out ?? agentAttestation?.timedOutCount ?? '--')}
           variant="warning"
-          subtitle={`in last ${timeRange}`}
+          subtitle={isDirectMode ? 'agents currently in the timeout state' : `in last ${timeRange}`}
           linkTo="/agents?state=TIMEOUT"
         />
         <KpiCard
           title="Urgent Alerts"
-          value={alertSummary?.active_alerts ?? '--'}
+          value={isDirectMode ? '--' : (alertSummary?.active_alerts ?? '--')}
           variant="warning"
-          subtitle={`${alertSummary?.active_critical ?? 0} critical, ${alertSummary != null ? alertSummary.active_alerts - alertSummary.active_critical : 0} warnings`}
-          linkTo="/alerts"
+          subtitle={isDirectMode ? 'not available in Direct Mode' : `${alertSummary?.active_critical ?? 0} critical, ${alertSummary != null ? alertSummary.active_alerts - alertSummary.active_critical : 0} warnings`}
+          linkTo={isDirectMode ? undefined : '/alerts'}
         />
       </div>
 
@@ -175,6 +186,19 @@ export function Dashboard() {
       </div>
 
       <div className="section">
+        {isDirectMode ? (
+          <>
+            <h2 className="section__title">Alert Distribution</h2>
+            <div className="placeholder">
+              <div className="placeholder__icon">&#x26A0;</div>
+              <div className="placeholder__text">Alert analytics unavailable in Direct Mode</div>
+              <div className="placeholder__subtext">
+                Alert ingestion and lifecycle management require the webtool backend.
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <h2 className="section__title" style={{ margin: 0 }}>Alert Distribution</h2>
           <div role="group" aria-label="Alert chart dimension" style={{ display: 'flex', gap: '4px' }}>
@@ -248,10 +272,26 @@ export function Dashboard() {
             <div className="placeholder__text">No alert data to display</div>
           </div>
         )}
+          </>
+        )}
       </div>
       </div>
 
       <div className="section">
+        {isDirectMode ? (
+          <>
+            <h2 className="section__title">Attestation Success Rate ({timeRange})</h2>
+            <div className="placeholder">
+              <div className="placeholder__icon">&#x1F4CA;</div>
+              <div className="placeholder__text">No attestation history in Direct Mode</div>
+              <div className="placeholder__subtext">
+                Attestation history is recorded by the webtool backend; Direct Mode shows
+                only the Verifier's live snapshot.
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
         <h2 className="section__title">Attestation Success Rate ({timeRange})</h2>
         {timelineData.length > 0 ? (
           <ResponsiveContainer width="100%" height={280}>
@@ -281,6 +321,8 @@ export function Dashboard() {
               Attestation history will appear here once the backend records pass/fail events.
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     </div>

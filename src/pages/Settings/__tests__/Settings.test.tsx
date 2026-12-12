@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Settings } from '../Settings';
 import { useVisualizationStore } from '@/store/visualizationStore';
+import { useConnectionModeStore } from '@/store/connectionModeStore';
 
 vi.mock('@/api/settings', () => ({
   settingsApi: {
@@ -347,6 +348,101 @@ describe('Settings', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Visualization' }));
       fireEvent.change(screen.getByLabelText('Time format'), { target: { value: '12h' } });
       expect(useVisualizationStore.getState().timeFormat).toBe('12h');
+    });
+  });
+
+  describe('Direct Mode segment (FR-102, FR-103)', () => {
+    beforeEach(() => {
+      useConnectionModeStore.setState({ mode: 'production', verifierUrl: '', registrarUrl: '' });
+      vi.clearAllMocks();
+    });
+
+    it('renders the third Direct segment', () => {
+      renderWithProviders(<Settings />);
+      expect(screen.getByRole('button', { name: 'Mock' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Production' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Direct' })).toBeInTheDocument();
+    });
+
+    it('hides the Backend URL field, never populates mock defaults, while Direct is selected', async () => {
+      renderWithProviders(<Settings />);
+      await waitFor(() => {
+        expect((screen.getByLabelText('Verifier URL') as HTMLInputElement).value).toBe('https://localhost:8881');
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Mock' }));
+      await waitFor(() => {
+        expect((screen.getByLabelText('Verifier URL') as HTMLInputElement).value).toBe('http://localhost:3000');
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Direct' }));
+      await waitFor(() => {
+        expect(screen.queryByLabelText('Backend URL')).not.toBeInTheDocument();
+      });
+      const verifier = screen.getByLabelText('Verifier URL') as HTMLInputElement;
+      const registrar = screen.getByLabelText('Registrar URL') as HTMLInputElement;
+      // Direct is production-only: back to the (current, non-mock) direct defaults, never mock URLs.
+      expect(verifier.value).not.toBe('http://localhost:3000');
+      expect(registrar.value).not.toBe('http://localhost:3001');
+      expect(verifier.value).toBe('https://localhost:8881');
+      expect(registrar.value).toBe('https://localhost:8891');
+    });
+
+    it('applies Direct browser-side: persists localStorage keys and never calls the settings API', async () => {
+      const { settingsApi } = await import('@/api/settings');
+      renderWithProviders(<Settings />);
+      fireEvent.click(screen.getByRole('button', { name: 'Direct' }));
+      fireEvent.change(screen.getByLabelText('Verifier URL'), { target: { value: 'https://verifier:8881' } });
+      fireEvent.change(screen.getByLabelText('Registrar URL'), { target: { value: 'https://registrar:8891' } });
+      fireEvent.click(screen.getByText('Apply Changes'));
+
+      expect(localStorage.getItem('directMode')).toBe('true');
+      expect(localStorage.getItem('directVerifierUrl')).toBe('https://verifier:8881');
+      expect(localStorage.getItem('directRegistrarUrl')).toBe('https://registrar:8891');
+      // Direct applies browser-side: the backend settings API is not used to save it.
+      expect(settingsApi.updateKeylime).not.toHaveBeenCalled();
+    });
+
+    it('restores Direct as the active segment from the persisted mode flag, not URL comparison', async () => {
+      useConnectionModeStore.setState({
+        mode: 'direct',
+        verifierUrl: 'https://verifier:8881',
+        registrarUrl: 'https://registrar:8891',
+      });
+      renderWithProviders(<Settings />);
+      expect(screen.getByRole('button', { name: 'Direct' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByLabelText('Backend URL')).not.toBeInTheDocument();
+      expect((screen.getByLabelText('Verifier URL') as HTMLInputElement).value).toBe('https://verifier:8881');
+      // Settings API must not be requested while Direct is active (FR-103).
+      const { settingsApi } = await import('@/api/settings');
+      expect(settingsApi.getKeylime).not.toHaveBeenCalled();
+    });
+
+    it('leaving Direct requires Apply and clears the persisted flag', async () => {
+      useConnectionModeStore.setState({
+        mode: 'direct',
+        verifierUrl: 'https://verifier:8881',
+        registrarUrl: 'https://registrar:8891',
+      });
+      renderWithProviders(<Settings />);
+      fireEvent.click(screen.getByRole('button', { name: 'Production' }));
+      // Selecting the segment alone does not deactivate Direct Mode.
+      expect(useConnectionModeStore.getState().mode).toBe('direct');
+      expect(localStorage.getItem('directMode')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Direct' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Production' }));
+      const apply = screen.getByText('Apply Changes');
+      expect(apply).not.toBeDisabled();
+      fireEvent.click(apply);
+      expect(useConnectionModeStore.getState().mode).toBe('production');
+    });
+
+    it('replaces backend certificate management with client-certificate guidance while Direct is selected', () => {
+      renderWithProviders(<Settings />);
+      fireEvent.click(screen.getByRole('button', { name: 'Direct' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Keylime Certificates' }));
+      expect(screen.queryByLabelText('Certificate directory')).not.toBeInTheDocument();
+      expect(screen.getByText(/Backend certificate management \(FR-073\) is not used in Direct Mode/)).toBeInTheDocument();
+      expect(screen.getByText(/never asks for, uploads, or stores the private key/)).toBeInTheDocument();
     });
   });
 

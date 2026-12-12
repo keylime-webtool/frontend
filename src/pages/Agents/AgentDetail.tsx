@@ -6,6 +6,9 @@ import { NotificationList } from '@/components/notifications/NotificationList';
 import { useFormatTimestamp } from '@/store/visualizationStore';
 import { agentsApi } from '@/api/agents';
 import { notificationsApi } from '@/api/notifications';
+import { useDirectAgentDetail, useDirectRegistrarAgent } from '@/api/direct/hooks';
+import { DirectAgentActions } from './DirectAgentActions';
+import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { useMarkNotificationRead } from '@/hooks/useMarkNotificationRead';
 import { useAuth } from '@/hooks/useAuth';
 import { humanizeLabel } from '@/utils/humanize';
@@ -15,33 +18,61 @@ import type { Certificate, CertificateType, NotificationRecord } from '@/types';
 interface AgentDetail {
   id: string;
   ip: string;
-  port: number;
+  port: number | null;
   state: string;
-  attestation_mode: string;
+  attestation_mode?: string;
   severity_level?: number | null;
   last_event_id?: string | null;
   [key: string]: unknown;
 }
 
-const TABS = ['TPM Policy', 'IMA Log', 'Boot Log', 'Certificates', 'Timeline', 'Raw Data'] as const;
-type Tab = (typeof TABS)[number];
+const BACKEND_TABS = ['TPM Policy', 'IMA Log', 'Boot Log', 'Certificates', 'Timeline', 'Raw Data'] as const;
+/** FR-104: Direct Mode offers the Verifier snapshot plus Registrar identity — no backend history tabs. */
+const DIRECT_TABS = ['TPM Policy', 'Registrar Identity'] as const;
+type Tab = (typeof BACKEND_TABS)[number] | (typeof DIRECT_TABS)[number];
 
 export function AgentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { isDirectMode, isBackendMode } = useConnectionMode();
+  const activeTabValues = isDirectMode ? DIRECT_TABS : BACKEND_TABS;
   const [activeTab, setActiveTab] = useState<Tab>('TPM Policy');
 
-  const { data: agent, isLoading } = useQuery({
+  const backendQuery = useQuery({
     queryKey: ['agent', id],
     queryFn: () => agentsApi.get(id!),
     select: (res) => res.data as unknown as AgentDetail,
-    enabled: !!id,
+    enabled: isBackendMode && !!id,
   });
+
+  const directQuery = useDirectAgentDetail(id ?? '');
+
+  const agent: AgentDetail | null | undefined = isDirectMode
+    ? directQuery.data
+    : backendQuery.data;
+  const isLoading = isDirectMode ? directQuery.isLoading : backendQuery.isLoading;
+  const loadError = isDirectMode ? directQuery.error : backendQuery.error;
 
   if (isLoading) {
     return (
       <div className="placeholder">
         <div className="placeholder__text">Loading agent details...</div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="placeholder">
+        <div className="placeholder__text">Failed to load agent details</div>
+        <div className="placeholder__subtext" style={{ color: 'var(--color-danger, #ea4335)' }}>
+          {(loadError as Error).message}
+        </div>
+        <div className="placeholder__subtext">
+          {isDirectMode
+            ? 'Check the Verifier URL, its reachability, and your client certificate in Settings.'
+            : 'Could not reach the backend. Check Settings and Integrations.'}
+        </div>
       </div>
     );
   }
@@ -77,17 +108,22 @@ export function AgentDetailPage() {
             <StatusBadge label={agent.state} />
           </h1>
           <p className="page-header__subtitle">
-            {agent.ip}:{agent.port} &middot; {agent.attestation_mode} mode
+            {agent.ip}:{agent.port}
+            {isDirectMode
+              ? ' · direct Verifier connection'
+              : ` · ${agent.attestation_mode} mode`}
           </p>
         </div>
       </div>
 
       <FailureEventOverview severityLevel={agent.severity_level} lastEventId={agent.last_event_id} />
 
-      <RecentNotifications agentId={id!} />
+      {isDirectMode && <DirectAgentActions agentId={id!} />}
+
+      {!isDirectMode && <RecentNotifications agentId={id!} />}
 
       <div className="tabs" role="tablist">
-        {TABS.map((tab) => (
+        {activeTabValues.map((tab) => (
           <button
             key={tab}
             role="tab"
@@ -156,7 +192,11 @@ function RecentNotifications({ agentId }: { agentId: string }) {
   );
 }
 
-function TabContent({ tab, agentId, agent }: { tab: Tab; agentId: string; agent: AgentDetail }) {
+function TabContent({
+  tab,
+  agentId,
+  agent,
+}: { tab: Tab; agentId: string; agent: AgentDetail }) {
   switch (tab) {
     case 'Timeline':
       return <TimelineTab agentId={agentId} />;
@@ -170,7 +210,72 @@ function TabContent({ tab, agentId, agent }: { tab: Tab; agentId: string; agent:
       return <CertsTab agentId={agentId} />;
     case 'Raw Data':
       return <RawTab agentId={agentId} />;
+    case 'Registrar Identity':
+      return <RegistrarIdentityTab agentId={agentId} />;
   }
+}
+
+/** Direct Mode: identity data straight from the Registrar (FR-104). */
+function RegistrarIdentityTab({ agentId }: { agentId: string }) {
+  const fmtTs = useFormatTimestamp();
+  const registrarQuery = useDirectRegistrarAgent(agentId);
+  const registration = registrarQuery.data;
+
+  if (registrarQuery.isLoading) {
+    return (
+      <div className="placeholder">
+        <div className="placeholder__text">Loading Registrar identity...</div>
+      </div>
+    );
+  }
+
+  if (registrarQuery.error || !registration) {
+    const notFound = registrarQuery.error == null;
+    return (
+      <div className="placeholder">
+        <div className="placeholder__icon">&#x1F511;</div>
+        <div className="placeholder__text">
+          {notFound ? 'No Registrar registration found' : 'Registrar is unreachable'}
+        </div>
+        <div className="placeholder__subtext">
+          {notFound
+            ? 'This agent has no registration record on the Registrar.'
+            : (registrarQuery.error as Error).message}
+        </div>
+      </div>
+    );
+  }
+
+  const fields: { label: string; value: string | null; mono?: boolean }[] = [
+    { label: 'IP', value: registration.ip ?? null },
+    { label: 'Port', value: registration.port != null ? String(registration.port) : null },
+    { label: 'Registration count', value: registration.regcount != null ? String(registration.regcount) : null },
+    { label: 'EK TPM', value: registration.ek_tpm ?? null, mono: true },
+    { label: 'EK certificate', value: registration.ekcert ?? null, mono: true },
+    { label: 'AK (AIK) TPM', value: registration.aik_tpm ?? null, mono: true },
+    { label: 'mTLS certificate', value: registration.mtls_cert ?? null, mono: true },
+  ];
+
+  return (
+    <div>
+      <h3 className="section__title">Registrar Identity</h3>
+      <div className="cert-detail__grid">
+        {fields.map((field) => (
+          <div className="cert-detail__field" key={field.label}>
+            <div className="cert-detail__label">{field.label}</div>
+            <div className={`cert-detail__value${field.mono ? ' cert-detail__value--mono' : ''}`}>
+              {field.value ?? '—'}
+            </div>
+          </div>
+        ))}
+      </div>
+      {registrarQuery.dataUpdatedAt !== 0 && (
+        <p style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
+          Data last updated {fmtTs(registrarQuery.dataUpdatedAt)}
+        </p>
+      )}
+    </div>
+  );
 }
 
 interface TimelineEvent {
