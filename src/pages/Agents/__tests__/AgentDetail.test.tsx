@@ -101,7 +101,9 @@ describe('AgentDetailPage', () => {
   it('renders agent id and state badge', async () => {
     renderDetail();
     expect(await screen.findByText('agent-001')).toBeInTheDocument();
-    expect(screen.getByText('GET_QUOTE')).toBeInTheDocument();
+    // Badges render the states.py STATE_REPRESENTATIONS label.
+    expect(screen.getByText('Get Quote')).toBeInTheDocument();
+    expect(screen.getByText('Get Quote')).toHaveClass('status-badge--success');
   });
 
   it('renders back button', async () => {

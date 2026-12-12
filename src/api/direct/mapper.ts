@@ -52,12 +52,13 @@ export interface FleetKpis {
 /**
  * FR-104: KPI cards are computed in the browser from the Verifier agent
  * list, using the exact aggregation semantics of the Dashboard's backend
- * fallback computation (SDD 3.7.2).
+ * fallback computation (SDD 3.7.2). Rows carry canonical `AgentState`
+ * values (constants/keylimeStates.ts), so bucket membership is direct.
  */
 export function computeFleetKpis(rows: DirectAgentRow[]): FleetKpis {
-  const attested = rows.filter((row) => ATTESTED_STATES.has((row.state ?? '').toUpperCase()));
-  const failedCount = attested.filter((row) => FAILED_STATES.has((row.state ?? '').toUpperCase())).length;
-  const timedOutCount = attested.filter((row) => TIMEOUT_STATES.has((row.state ?? '').toUpperCase())).length;
+  const attested = rows.filter((row) => ATTESTED_STATES.has(row.state));
+  const failedCount = attested.filter((row) => FAILED_STATES.has(row.state)).length;
+  const timedOutCount = attested.filter((row) => TIMEOUT_STATES.has(row.state)).length;
   return {
     totalAgents: rows.length,
     attested: attested.length,

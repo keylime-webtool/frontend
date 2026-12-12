@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AgentList } from '../AgentList';
+import { useConnectionModeStore } from '@/store/connectionModeStore';
+import type { DirectAgentRow } from '@/api/direct/types';
 
 const mockNavigate = vi.fn();
 vi.mock('react-router', async () => {
@@ -24,6 +26,13 @@ vi.mock('@/api/agents', () => ({
     }),
     search: vi.fn().mockResolvedValue({ data: [] }),
   },
+}));
+
+const directFleetState = vi.hoisted(() => ({ data: [] as DirectAgentRow[] }));
+
+vi.mock('@/api/direct/hooks', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/api/direct/hooks')>(),
+  useDirectAgentFleet: () => ({ data: directFleetState.data, isLoading: false, error: null }),
 }));
 
 vi.mock('@/api/performance', () => ({
@@ -50,9 +59,36 @@ function renderList() {
   );
 }
 
-beforeEach(() => {
+const DEFAULT_LIST_RESPONSE = {
+  data: {
+    items: [
+      { id: 'agent-001', ip: '10.0.0.1', port: 9002, state: 'GET_QUOTE', attestation_mode: 'Pull', last_attestation: '2025-06-01T10:00:00Z', failure_count: 0 },
+      { id: 'agent-002', ip: '10.0.0.2', port: 9002, state: 'FAILED', attestation_mode: 'Pull', last_attestation: '2025-06-01T09:00:00Z', failure_count: 3 },
+    ],
+    total_pages: 1,
+    total_items: 2,
+  },
+} as const;
+
+/** Deterministic default for every test (both the page and chart queries hit list()). */
+async function restoreDefaultListMock() {
+  const { agentsApi } = await import('@/api/agents');
+  vi.mocked(agentsApi.list).mockReset().mockResolvedValue(DEFAULT_LIST_RESPONSE as never);
+}
+
+beforeEach(async () => {
   mockNavigate.mockClear();
+  useConnectionModeStore.setState({ mode: 'production', verifierUrl: '', registrarUrl: '' });
+  directFleetState.data = [];
+  await restoreDefaultListMock();
 });
+
+async function stubListItems(items: object[]) {
+  const { agentsApi } = await import('@/api/agents');
+  vi.mocked(agentsApi.list).mockResolvedValue({
+    data: { items, total_pages: 1, total_items: items.length },
+  } as never);
+}
 
 describe('AgentList page', () => {
   it('renders page header', () => {
@@ -160,5 +196,134 @@ describe('AgentList page', () => {
   it('shows loading state initially', () => {
     renderList();
     expect(screen.getByText('Loading agents...')).toBeInTheDocument();
+  });
+
+  it('offers the grouped pull-mode options without the dead RETRY entry or transient START/SAVED', () => {
+    renderList();
+    const values = Array.from(screen.getByLabelText('Filter by state').querySelectorAll('option'))
+      .map((option) => (option as HTMLOptionElement).value);
+    expect(values).toEqual(expect.arrayContaining([
+      'GET_QUOTE', 'PROVIDE_V', 'REGISTERED', 'FAILED', 'TERMINATED', 'INVALID_QUOTE', 'TENANT_FAILED',
+    ]));
+    expect(values).not.toContain('RETRY');
+    expect(values).not.toContain('START');
+    expect(values).not.toContain('SAVED');
+  });
+
+  it('renders retry-state rows with their states.py labels and warning badges', async () => {
+    await stubListItems([
+      { id: 'q-agent', ip: '10.0.0.1', port: 9002, state: 'GET_QUOTE', attestation_mode: 'Pull', last_attestation: null, failure_count: 0 },
+      { id: 'qr-agent', ip: '10.0.0.2', port: 9002, state: 'GET_QUOTE_RETRY', attestation_mode: 'Pull', last_attestation: null, failure_count: 1 },
+    ]);
+    renderList();
+    expect(await screen.findByText('qr-agent')).toBeInTheDocument();
+    expect(screen.getByText('Get Quote (retry)')).toHaveClass('status-badge--warning');
+    // 'Get Quote' also matches the filter option, so scope to the badge span.
+    const badge = screen.getAllByText('Get Quote').find((el) => el.tagName === 'SPAN');
+    expect(badge).toHaveClass('status-badge--success');
+  });
+
+  it('GET_QUOTE filter also matches GET_QUOTE_RETRY rows (SDD 3.3.3 grouped match)', async () => {
+    await stubListItems([
+      { id: 'q-agent', ip: '10.0.0.1', port: 9002, state: 'GET_QUOTE', attestation_mode: 'Pull', last_attestation: null, failure_count: 0 },
+      { id: 'qr-agent', ip: '10.0.0.2', port: 9002, state: 'GET_QUOTE_RETRY', attestation_mode: 'Pull', last_attestation: null, failure_count: 1 },
+      { id: 'f-agent', ip: '10.0.0.3', port: 9002, state: 'FAILED', attestation_mode: 'Pull', last_attestation: null, failure_count: 3 },
+    ]);
+    renderList();
+    await screen.findByText('f-agent');
+    fireEvent.change(screen.getByLabelText('Filter by state'), { target: { value: 'GET_QUOTE' } });
+    // Wait for the POSITIVE result — the list unmounts while refetching.
+    expect(await screen.findByText('q-agent')).toBeInTheDocument();
+    expect(screen.getByText('qr-agent')).toBeInTheDocument();
+    expect(screen.queryByText('f-agent')).not.toBeInTheDocument();
+  });
+
+  it('PROVIDE_V filter also matches PROVIDE_V_RETRY rows and no others', async () => {
+    await stubListItems([
+      { id: 'p-agent', ip: '10.0.0.1', port: 9002, state: 'PROVIDE_V', attestation_mode: 'Pull', last_attestation: null, failure_count: 0 },
+      { id: 'pr-agent', ip: '10.0.0.2', port: 9002, state: 'PROVIDE_V_RETRY', attestation_mode: 'Pull', last_attestation: null, failure_count: 1 },
+      { id: 'qr-agent', ip: '10.0.0.3', port: 9002, state: 'GET_QUOTE_RETRY', attestation_mode: 'Pull', last_attestation: null, failure_count: 1 },
+    ]);
+    renderList();
+    await screen.findByText('qr-agent');
+    fireEvent.change(screen.getByLabelText('Filter by state'), { target: { value: 'PROVIDE_V' } });
+    // Wait for the POSITIVE result — the list unmounts while refetching.
+    expect(await screen.findByText('p-agent')).toBeInTheDocument();
+    expect(screen.getByText('pr-agent')).toBeInTheDocument();
+    expect(screen.queryByText('qr-agent')).not.toBeInTheDocument();
+  });
+});
+
+describe('AgentList in Direct Mode — state handling (SDD 3.3.3)', () => {
+  function directRow(id: string, state: DirectAgentRow['state']): DirectAgentRow {
+    return {
+      id,
+      ip: '10.0.0.1',
+      port: 9002,
+      state,
+      operational_state: 0,
+      last_attestation: null,
+      severity_level: null,
+      last_event_id: null,
+    };
+  }
+
+  beforeEach(() => {
+    useConnectionModeStore.setState({
+      mode: 'direct',
+      verifierUrl: 'https://verifier:8881',
+      registrarUrl: 'https://registrar:8891',
+    });
+  });
+
+  it('renders Verifier rows and hides the push-mode filter group', async () => {
+    directFleetState.data = [
+      directRow('d-quote', 'GET_QUOTE'),
+      directRow('d-quote-retry', 'GET_QUOTE_RETRY'),
+    ];
+    renderList();
+    expect(await screen.findByText('d-quote')).toBeInTheDocument();
+    expect(screen.getByText('Get Quote (retry)')).toBeInTheDocument();
+    const values = Array.from(screen.getByLabelText('Filter by state').querySelectorAll('option'))
+      .map((option) => (option as HTMLOptionElement).textContent);
+    expect(values).not.toContain('Pass');
+    expect(values).not.toContain('Timeout');
+  });
+
+  it('applies the grouped match to the polled Verifier fleet', async () => {
+    directFleetState.data = [
+      directRow('d-quote', 'GET_QUOTE'),
+      directRow('d-quote-retry', 'GET_QUOTE_RETRY'),
+      directRow('d-provide-retry', 'PROVIDE_V_RETRY'),
+      directRow('d-failed', 'FAILED'),
+    ];
+    renderList();
+    await screen.findByText('d-failed');
+
+    fireEvent.change(screen.getByLabelText('Filter by state'), { target: { value: 'GET_QUOTE' } });
+    expect(await screen.findByText('d-quote')).toBeInTheDocument();
+    expect(screen.getByText('d-quote-retry')).toBeInTheDocument();
+    expect(screen.queryByText('d-provide-retry')).not.toBeInTheDocument();
+    expect(screen.queryByText('d-failed')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filter by state'), { target: { value: 'PROVIDE_V' } });
+    expect(await screen.findByText('d-provide-retry')).toBeInTheDocument();
+    expect(screen.queryByText('d-quote')).not.toBeInTheDocument();
+  });
+
+  it('transient START/SAVED rows display correctly but match no filter option', async () => {
+    directFleetState.data = [
+      directRow('d-start', 'START'),
+      directRow('d-saved', 'SAVED'),
+    ];
+    renderList();
+    expect(await screen.findByText('d-start')).toBeInTheDocument();
+    expect(screen.getByText('Start')).toBeInTheDocument();
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+
+    for (const option of ['GET_QUOTE', 'PROVIDE_V', 'REGISTERED', 'FAILED', 'TERMINATED', 'INVALID_QUOTE', 'TENANT_FAILED']) {
+      fireEvent.change(screen.getByLabelText('Filter by state'), { target: { value: option } });
+      await waitFor(() => expect(screen.queryByText('d-start')).not.toBeInTheDocument());
+    }
   });
 });

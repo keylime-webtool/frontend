@@ -101,10 +101,12 @@ export function Dashboard() {
   );
 
   const agentAttestation = useMemo(() => {
-    const attested = agentItems.filter((a) => ATTESTED_STATES.has((a.state ?? '').toUpperCase()));
+    // States are canonical (agentsApi boundary / direct mapper), and the
+    // retry states count as attesting with their base states (FR-104).
+    const attested = agentItems.filter((a) => ATTESTED_STATES.has(a.state));
     if (attested.length === 0) return null;
-    const failedCount = attested.filter((a) => FAILED_STATES.has((a.state ?? '').toUpperCase())).length;
-    const timedOutCount = attested.filter((a) => TIMEOUT_STATES.has((a.state ?? '').toUpperCase())).length;
+    const failedCount = attested.filter((a) => FAILED_STATES.has(a.state)).length;
+    const timedOutCount = attested.filter((a) => TIMEOUT_STATES.has(a.state)).length;
     const successRate = ((attested.length - failedCount - timedOutCount) / attested.length) * 100;
     return { successRate, failedCount, timedOutCount };
   }, [agentItems]);

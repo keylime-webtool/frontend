@@ -33,10 +33,11 @@ export const ATTESTATION_COLORS = {
 
 export const AGENT_STATE_COLORS: Record<string, string> = {
   GET_QUOTE: '#34a853',
+  GET_QUOTE_RETRY: '#f9ab00',
   PROVIDE_V: '#4285f4',
+  PROVIDE_V_RETRY: '#f9ab00',
   REGISTERED: '#a0c4ff',
   FAILED: '#ea4335',
-  RETRY: '#f9ab00',
   TERMINATED: '#9e9e9e',
   INVALID_QUOTE: '#d93025',
   TENANT_FAILED: '#c62828',

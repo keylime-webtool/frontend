@@ -8,12 +8,17 @@ interface StatusBadgeProps {
 }
 
 const VARIANT_MAP: Record<string, BadgeVariant> = {
-  // Agent states
+  // Agent states — keyed by the lowercase of the canonical UPPERCASE
+  // names (constants/keylimeStates.ts). The legacy collapsed 'retry'
+  // value is gone: retries arrive as GET_QUOTE_RETRY / PROVIDE_V_RETRY.
   get_quote: 'success',
+  get_quote_retry: 'warning',
   provide_v: 'success',
+  provide_v_retry: 'warning',
   registered: 'info',
+  start: 'info',
+  saved: 'info',
   failed: 'danger',
-  retry: 'warning',
   terminated: 'neutral',
   invalid_quote: 'danger',
   tenant_failed: 'danger',

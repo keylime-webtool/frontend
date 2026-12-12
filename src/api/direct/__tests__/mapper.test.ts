@@ -6,7 +6,12 @@ import {
   computeFleetKpis,
   fromEpochSeconds,
 } from '../mapper';
-import { operationalStateToName } from '@/constants/keylimeStates';
+import {
+  operationalStateToName,
+  agentStateLabel,
+  type PullModeState,
+} from '@/constants/keylimeStates';
+import { ATTESTED_STATES } from '@/constants/agentStates';
 import type { VerifierAgentRaw } from '../types';
 
 const verifierAgent = (overrides: Partial<VerifierAgentRaw> = {}): VerifierAgentRaw => ({
@@ -24,6 +29,32 @@ const verifierAgent = (overrides: Partial<VerifierAgentRaw> = {}): VerifierAgent
   ...overrides,
 });
 
+/** keylime/common/states.py: numeric value → canonical name → label → KPI bucket. */
+const UPSTREAM_STATES: readonly {
+  value: number;
+  name: PullModeState;
+  label: string;
+  /**
+   * `true` for ATTESTED_STATES members (the success-rate denominator).
+   * Failed states stay in the attesting bucket — they are the numerator's
+   * failures — while the transient START/SAVED and terminal TERMINATED
+   * states are not attesting.
+   */
+  attesting: boolean;
+}[] = [
+  { value: 0, name: 'REGISTERED', label: 'Registered', attesting: true },
+  { value: 1, name: 'START', label: 'Start', attesting: false },
+  { value: 2, name: 'SAVED', label: 'Saved', attesting: false },
+  { value: 3, name: 'GET_QUOTE', label: 'Get Quote', attesting: true },
+  { value: 4, name: 'GET_QUOTE_RETRY', label: 'Get Quote (retry)', attesting: true },
+  { value: 5, name: 'PROVIDE_V', label: 'Provide V', attesting: true },
+  { value: 6, name: 'PROVIDE_V_RETRY', label: 'Provide V (retry)', attesting: true },
+  { value: 7, name: 'FAILED', label: 'Failed', attesting: true },
+  { value: 8, name: 'TERMINATED', label: 'Terminated', attesting: false },
+  { value: 9, name: 'INVALID_QUOTE', label: 'Invalid Quote', attesting: true },
+  { value: 10, name: 'TENANT_FAILED', label: 'Tenant Quote Failed', attesting: true },
+];
+
 describe('mapper', () => {
   it('maps the numeric operational_state to the app state name (states.py port)', () => {
     expect(operationalStateToName(0)).toBe('REGISTERED');
@@ -32,6 +63,23 @@ describe('mapper', () => {
     expect(operationalStateToName(9)).toBe('INVALID_QUOTE');
     expect(operationalStateToName(10)).toBe('TENANT_FAILED');
     expect(operationalStateToName(99)).toBe('UNKNOWN');
+  });
+
+  describe('every upstream state flows numeric → name → label → KPI bucket (SDD 3.3.3)', () => {
+    for (const upstream of UPSTREAM_STATES) {
+      it(`${upstream.value} → ${upstream.name} (${upstream.label})`, () => {
+        const row = mapVerifierAgent('agent-x', verifierAgent({ operational_state: upstream.value }));
+        expect(row.operational_state).toBe(upstream.value);
+        expect(row.state).toBe(upstream.name);
+        expect(agentStateLabel(row.state)).toBe(upstream.label);
+        expect(ATTESTED_STATES.has(row.state)).toBe(upstream.attesting);
+      });
+    }
+
+    it('maps both retry states distinctly — never the legacy collapsed RETRY', () => {
+      expect(mapVerifierAgent('a', verifierAgent({ operational_state: 4 })).state).toBe('GET_QUOTE_RETRY');
+      expect(mapVerifierAgent('b', verifierAgent({ operational_state: 6 })).state).toBe('PROVIDE_V_RETRY');
+    });
   });
 
   it('maps a verifier agent into the app row shape without fabricated fields', () => {
@@ -87,6 +135,31 @@ describe('mapper', () => {
     expect(kpis.timedOutCount).toBe(0);
     // (5 attested - 2 failed - 0 timeout) / 5 * 100 = 60%
     expect(kpis.successRate).toBe(60);
+  });
+
+  it('counts retrying agents as attesting with their base states (FR-104 KPI parity)', () => {
+    const kpis = computeFleetKpis(mapVerifierAgentDict({
+      quoting: verifierAgent({ operational_state: 3 }),
+      quotingRetry: verifierAgent({ operational_state: 4 }),
+      providing: verifierAgent({ operational_state: 5 }),
+      providingRetry: verifierAgent({ operational_state: 6 }),
+    }));
+    expect(kpis.totalAgents).toBe(4);
+    expect(kpis.attested).toBe(4);
+    expect(kpis.failedCount).toBe(0);
+    expect(kpis.timedOutCount).toBe(0);
+    expect(kpis.successRate).toBe(100);
+  });
+
+  it('does not double-punish retries: they are attesting, never terminal failures', () => {
+    const kpis = computeFleetKpis(mapVerifierAgentDict({
+      retrying: verifierAgent({ operational_state: 4 }),
+      failed: verifierAgent({ operational_state: 7 }),
+    }));
+    expect(kpis.attested).toBe(2);
+    expect(kpis.failedCount).toBe(1);
+    // (2 - 1) / 2 * 100 = 50%
+    expect(kpis.successRate).toBe(50);
   });
 
   it('returns a null success rate when no agent has attested', () => {
