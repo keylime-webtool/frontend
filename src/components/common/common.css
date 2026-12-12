@@ -459,3 +459,109 @@ a.kpi-card {
   height: 12px;
   border-radius: 2px;
 }
+
+/* Confirm dialog (destructive actions) */
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.dialog {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md, 0 2px 8px rgba(0,0,0,0.12));
+  max-width: 520px;
+  width: 100%;
+  padding: 24px;
+}
+
+.dialog__title {
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.dialog__message {
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+/* Direct Mode indicator, banner, and guidance */
+.direct-mode-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  background: var(--color-primary);
+  color: white;
+  white-space: nowrap;
+}
+
+.direct-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 24px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-danger);
+  border-left: 4px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-bg, rgba(234, 67, 53, 0.08));
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.direct-banner__content {
+  flex: 1;
+  min-width: 0;
+}
+
+.direct-banner__title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.direct-banner__detail {
+  font-family: monospace;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  word-break: break-all;
+}
+
+.direct-banner__stale {
+  margin-top: 4px;
+  color: var(--color-warning, #e8a317);
+}
+
+.cert-guidance {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-warning, #e8a317);
+  border-left: 4px solid var(--color-warning, #e8a317);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-bg, rgba(232, 163, 23, 0.08));
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text);
+}

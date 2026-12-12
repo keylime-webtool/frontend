@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import { useVisualizationStore, DATE_FORMATS, type DateFormat, type TimeFormat } from '@/store/visualizationStore';
+import { useConnectionModeStore } from '@/store/connectionModeStore';
 import { settingsApi } from '@/api/settings';
 import { getBackendUrl, setBackendUrl } from '@/api/client';
 import { ENV_DEFAULTS, detectEnvMode, type EnvMode } from '@/utils/envMode';
@@ -18,6 +19,9 @@ const COMPLIANCE_FRAMEWORKS = [
 
 const REFRESH_INTERVALS = [10, 15, 30, 60, 120];
 const PAGE_SIZES = [10, 25, 50, 100];
+
+/** FR-102: the environment segmented control offers Mock | Production | Direct. */
+type PendingEnvironmentMode = EnvMode | 'direct';
 
 // Intl.supportedValuesOf is available in all modern browsers but not yet
 // in older TypeScript lib definitions, so we cast to access it.
@@ -59,20 +63,27 @@ export function Settings() {
   const [activeSection, setActiveSection] = useState('keylime');
   const viz = useVisualizationStore();
   const queryClient = useQueryClient();
+  const connectionMode = useConnectionModeStore();
+  const directModeActive = connectionMode.mode === 'direct';
 
   const { data: keylimeSettings } = useQuery({
     queryKey: ['settings', 'keylime'],
     queryFn: () => settingsApi.getKeylime(),
     select: (res) => res.data as unknown as KeylimeSettings,
+    // FR-103: no backend settings request while Direct Mode is active.
+    enabled: !directModeActive,
   });
 
   const { data: certSettings } = useQuery({
     queryKey: ['settings', 'certificates'],
     queryFn: () => settingsApi.getCertificates(),
     select: (res) => res.data as unknown as CertificateSettings,
+    enabled: !directModeActive,
   });
 
-  const [envMode, setEnvMode] = useState<EnvMode>('production');
+  const [envMode, setEnvMode] = useState<PendingEnvironmentMode>(
+    directModeActive ? 'direct' : 'production',
+  );
   const [envModeDetected, setEnvModeDetected] = useState(false);
 
   const [backendUrlInitial] = useState(() => getBackendUrl());
@@ -81,6 +92,14 @@ export function Settings() {
   const [verifierUrl, setVerifierUrl] = useState('');
   const [registrarUrl, setRegistrarUrl] = useState('');
   const [formLoaded, setFormLoaded] = useState(false);
+
+  // Direct Mode URL fields — persisted browser-side, production-only defaults (SR-032).
+  const [directVerifierUrl, setDirectVerifierUrl] = useState(
+    () => connectionMode.verifierUrl || ENV_DEFAULTS.production.verifier,
+  );
+  const [directRegistrarUrl, setDirectRegistrarUrl] = useState(
+    () => connectionMode.registrarUrl || ENV_DEFAULTS.production.registrar,
+  );
 
   // Populate form fields once settings are loaded
   if (keylimeSettings && !formLoaded) {
@@ -95,8 +114,12 @@ export function Settings() {
     setEnvModeDetected(true);
   }
 
-  const handleEnvModeSwitch = (mode: EnvMode) => {
+  const handleEnvModeSwitch = (mode: PendingEnvironmentMode) => {
     setEnvMode(mode);
+    if (mode === 'direct') {
+      // FR-102: Direct is not a URL-preset switch — no mock defaults, no field population.
+      return;
+    }
     const defaults = ENV_DEFAULTS[mode];
     setBackendUrlField(defaults.backend);
     setVerifierUrl(defaults.verifier);
@@ -153,9 +176,29 @@ export function Settings() {
   const backendUrlChanged = backendUrlField.trim() !== backendUrlInitial;
   const verifierUrlChanged = formLoaded && verifierUrl.trim() !== (keylimeSettings?.verifier_url ?? '');
   const registrarUrlChanged = formLoaded && registrarUrl.trim() !== (keylimeSettings?.registrar_url ?? '');
-  const connectionHasChanges = backendUrlChanged || verifierUrlChanged || registrarUrlChanged;
+
+  const switchingIntoDirect = envMode === 'direct' && !directModeActive;
+  const directUrlsChanged = envMode === 'direct'
+    && (directVerifierUrl.trim() !== connectionMode.verifierUrl
+      || directRegistrarUrl.trim() !== connectionMode.registrarUrl);
+  const leavingDirect = directModeActive && envMode !== 'direct';
+  const directUrlsValid = directVerifierUrl.trim().length > 0 && directRegistrarUrl.trim().length > 0;
+
+  const connectionHasChanges = directModeActive
+    ? leavingDirect || (envMode === 'direct' && directUrlsChanged && directUrlsValid)
+    : backendUrlChanged || verifierUrlChanged || registrarUrlChanged || (switchingIntoDirect && directUrlsValid);
 
   const handleApplyConnection = async () => {
+    // FR-102/FR-103: Direct applies browser-side and never touches the
+    // backend settings API.
+    if (envMode === 'direct') {
+      connectionMode.applyDirectMode(directVerifierUrl, directRegistrarUrl);
+      window.location.reload();
+      return;
+    }
+    if (directModeActive) {
+      connectionMode.applyBackendMode(envMode);
+    }
     // Save Backend URL (stored in browser) if changed
     if (backendUrlChanged) {
       setBackendUrl(backendUrlField.trim());
@@ -293,38 +336,44 @@ export function Settings() {
                   borderRadius: 'var(--radius-sm)',
                   overflow: 'hidden',
                 }}>
-                  <button
-                    onClick={() => handleEnvModeSwitch('mock')}
-                    style={{
-                      padding: '5px 14px',
-                      fontSize: '12px',
-                      fontWeight: envMode === 'mock' ? 600 : 400,
-                      border: 'none',
-                      background: envMode === 'mock' ? 'var(--color-primary)' : 'var(--color-surface)',
-                      color: envMode === 'mock' ? 'white' : 'var(--color-text-secondary)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Mock
-                  </button>
-                  <button
-                    onClick={() => handleEnvModeSwitch('production')}
-                    style={{
-                      padding: '5px 14px',
-                      fontSize: '12px',
-                      fontWeight: envMode === 'production' ? 600 : 400,
-                      border: 'none',
-                      borderLeft: '1px solid var(--color-border)',
-                      background: envMode === 'production' ? 'var(--color-primary)' : 'var(--color-surface)',
-                      color: envMode === 'production' ? 'white' : 'var(--color-text-secondary)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Production
-                  </button>
+                  {(['mock', 'production', 'direct'] as const).map((mode, index) => (
+                    <button
+                      key={mode}
+                      onClick={() => handleEnvModeSwitch(mode)}
+                      aria-pressed={envMode === mode}
+                      style={{
+                        padding: '5px 14px',
+                        fontSize: '12px',
+                        fontWeight: envMode === mode ? 600 : 400,
+                        border: 'none',
+                        borderLeft: index > 0 ? '1px solid var(--color-border)' : 'none',
+                        background: envMode === mode ? 'var(--color-primary)' : 'var(--color-surface)',
+                        color: envMode === mode ? 'white' : 'var(--color-text-secondary)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {mode === 'direct' ? 'Direct' : mode === 'production' ? 'Production' : 'Mock'}
+                    </button>
+                  ))}
                 </div>
               </div>
+              {envMode === 'direct' && (
+                <div style={{
+                  padding: '8px 12px',
+                  marginBottom: '8px',
+                  fontSize: '12px',
+                  color: 'var(--color-text-secondary)',
+                  background: 'var(--color-bg)',
+                  borderRadius: 'var(--radius-sm)',
+                }}>
+                  Direct Mode connects this browser directly to the Keylime Verifier and Registrar
+                  REST APIs — no webtool backend is deployed or contacted. Configuration persists
+                  browser-side only, and access is governed by Keylime's client-certificate
+                  authorization (SR-032). Switching to or from Direct takes effect only after Apply.
+                </div>
+              )}
               <div>
+                {envMode !== 'direct' && (
                 <div style={settingRowStyle}>
                   <div style={{ flex: 1 }}>
                     <div style={settingLabelStyle}>Backend URL</div>
@@ -339,22 +388,29 @@ export function Settings() {
                     aria-label="Backend URL"
                   />
                 </div>
+                )}
 
                 <div style={settingRowStyle}>
                   <div style={{ flex: 1 }}>
                     <div style={settingLabelStyle}>Verifier URL</div>
-                    <div style={settingDescStyle}>Base URL of the Keylime Verifier API</div>
+                    <div style={settingDescStyle}>
+                      {envMode === 'direct'
+                        ? 'Base URL of the Keylime Verifier API (stored in this browser)'
+                        : 'Base URL of the Keylime Verifier API'}
+                    </div>
                   </div>
                   <input
                     type="text"
-                    value={verifierUrl}
-                    onChange={(e) => setVerifierUrl(e.target.value)}
+                    value={envMode === 'direct' ? directVerifierUrl : verifierUrl}
+                    onChange={(e) => (envMode === 'direct'
+                      ? setDirectVerifierUrl(e.target.value)
+                      : setVerifierUrl(e.target.value))}
                     placeholder="https://localhost:8881"
                     style={{ ...selectStyle, width: '260px' }}
                     aria-label="Verifier URL"
                   />
                 </div>
-                {verifierUrl.trim().startsWith('http://') && (
+                {(envMode === 'direct' ? directVerifierUrl : verifierUrl).trim().startsWith('http://') && (
                   <div style={{
                     padding: '8px 12px',
                     marginTop: '-8px',
@@ -371,18 +427,24 @@ export function Settings() {
                 <div style={settingRowStyle}>
                   <div style={{ flex: 1 }}>
                     <div style={settingLabelStyle}>Registrar URL</div>
-                    <div style={settingDescStyle}>Base URL of the Keylime Registrar API</div>
+                    <div style={settingDescStyle}>
+                      {envMode === 'direct'
+                        ? 'Base URL of the Keylime Registrar API (stored in this browser)'
+                        : 'Base URL of the Keylime Registrar API'}
+                    </div>
                   </div>
                   <input
                     type="text"
-                    value={registrarUrl}
-                    onChange={(e) => setRegistrarUrl(e.target.value)}
+                    value={envMode === 'direct' ? directRegistrarUrl : registrarUrl}
+                    onChange={(e) => (envMode === 'direct'
+                      ? setDirectRegistrarUrl(e.target.value)
+                      : setRegistrarUrl(e.target.value))}
                     placeholder="https://localhost:8891"
                     style={{ ...selectStyle, width: '260px' }}
                     aria-label="Registrar URL"
                   />
                 </div>
-                {registrarUrl.trim().startsWith('http://') && (
+                {(envMode === 'direct' ? directRegistrarUrl : registrarUrl).trim().startsWith('http://') && (
                   <div style={{
                     padding: '8px 12px',
                     marginTop: '-8px',
@@ -428,7 +490,26 @@ export function Settings() {
             </div>
           )}
 
-          {activeSection === 'certificates' && (
+          {activeSection === 'certificates' && (directModeActive || envMode === 'direct') && (
+            <div className="section">
+              <h2 className="section__title">Keylime Certificates</h2>
+              <p style={{ fontSize: '14px', color: 'var(--color-text)', marginBottom: '8px' }}>
+                Backend certificate management (FR-073) is not used in Direct Mode.
+              </p>
+              <p style={{ fontSize: '13px', color: 'var(--color-text-secondary)', marginBottom: '8px' }}>
+                Your browser talks to the Keylime Verifier and Registrar over mutual TLS, presenting
+                the Verifier client certificate imported into your browser or operating-system
+                certificate store. The webtool never asks for, uploads, or stores the private key (FR-107, SR-032).
+              </p>
+              <div className="cert-guidance" role="note" aria-label="Client certificate import guidance">
+                If requests to the Verifier or Registrar fail with a certificate error: import the
+                client certificate (with its private key) into your browser or OS keystore, then
+                reload — your browser will offer it automatically when Keylime requests it.
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'certificates' && !directModeActive && envMode !== 'direct' && (
             <div className="section">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h2 className="section__title" style={{ margin: 0 }}>Keylime Certificates</h2>

@@ -4,6 +4,7 @@ import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { ToastProvider } from '@/components/notifications/ToastProvider';
 import { NotificationProvider } from '@/components/notifications/NotificationProvider';
+import { DirectConnectivityBanner } from '@/components/direct/DirectConnectivityBanner';
 import { useVisualizationStore } from '@/store/visualizationStore';
 import './Layout.css';
 
@@ -60,6 +61,7 @@ export function Layout() {
               onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
             />
             <main className="layout__content">
+              <DirectConnectivityBanner />
               <Outlet context={{ timeRange }} />
             </main>
           </div>

@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { PieChart, Pie, Cell, Legend, ResponsiveContainer } from 'recharts';
 import { agentsApi } from '@/api/agents';
+import { useDirectAgentFleet } from '@/api/direct/hooks';
+import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { AGENT_STATE_COLORS } from '@/constants/colors';
 import { createPieLabelRenderer } from '@/utils/pieLabel';
 
@@ -20,31 +22,41 @@ interface StateEntry {
 
 export function AgentStateChart() {
   const navigate = useNavigate();
+  const { isDirectMode, isBackendMode } = useConnectionMode();
+
+  const directFleet = useDirectAgentFleet();
 
   const { data: agents } = useQuery({
     queryKey: ['agents', 'dashboard'],
     queryFn: () => agentsApi.list({ per_page: 100 }),
     select: (res) => res.data,
     placeholderData: keepPreviousData,
+    enabled: isBackendMode,
   });
 
-  const agentItems = useMemo(
-    () => Array.isArray(agents?.items) ? agents.items : Array.isArray(agents) ? agents : [],
-    [agents]
-  );
+  const agentItems = useMemo(() => {
+    if (isDirectMode) {
+      // Direct rows carry no attestation_mode — only real Verifier fields.
+      return (directFleet.data ?? []).map((row) => ({
+        state: row.state,
+        attestation_mode: undefined,
+      }));
+    }
+    return Array.isArray(agents?.items) ? agents.items : Array.isArray(agents) ? agents : [];
+  }, [isDirectMode, directFleet.data, agents]);
 
   const stateDistribution: StateEntry[] = useMemo(() => {
     const map = new Map<string, { state: string; mode: string; count: number }>();
     for (const agent of agentItems) {
       const state = agent.state ?? 'UNKNOWN';
-      const mode = agent.attestation_mode ?? 'Unknown';
+      const mode = agent.attestation_mode ?? '';
       if (!map.has(state)) {
         map.set(state, { state, mode, count: 0 });
       }
       map.get(state)!.count += 1;
     }
     return Array.from(map.values()).map(({ state, mode, count }) => ({
-      name: `${state} (${mode})`,
+      name: mode ? `${state} (${mode})` : state,
       state,
       mode,
       value: count,

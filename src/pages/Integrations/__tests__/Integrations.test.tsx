@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Integrations } from '../Integrations';
+import { useConnectionModeStore } from '@/store/connectionModeStore';
 
 const { PRODUCTION_KEYLIME_SETTINGS, MOCK_KEYLIME_SETTINGS } = vi.hoisted(() => ({
   PRODUCTION_KEYLIME_SETTINGS: {
@@ -61,6 +62,7 @@ function renderWithProviders(ui: React.ReactElement) {
 beforeEach(() => {
   mockRole = 'operator';
   localStorage.clear();
+  useConnectionModeStore.setState({ mode: 'production', verifierUrl: '', registrarUrl: '' });
 });
 
 describe('Integrations view toggle', () => {
@@ -227,5 +229,59 @@ describe('View mode persistence', () => {
 
     renderWithProviders(<Integrations />);
     expect(screen.getByRole('button', { name: /topology view/i })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('Integrations in Direct Mode (FR-103, FR-108)', () => {
+  const VERSION_OK = { code: 200, status: 'Success', results: { current_version: '2.0' } };
+
+  beforeEach(async () => {
+    const { useConnectionModeStore } = await import('@/store/connectionModeStore');
+    useConnectionModeStore.setState({
+      mode: 'direct',
+      verifierUrl: 'https://verifier:8881',
+      registrarUrl: 'https://registrar:8891',
+    });
+  });
+
+  it('does not render nor poll the Webtool Backend section, and probes Keylime directly', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      new Response(JSON.stringify(VERSION_OK), { headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      vi.clearAllMocks();
+      renderWithProviders(<Integrations />);
+      fireEvent.click(screen.getByRole('button', { name: /list view/i }));
+
+      expect(screen.queryByText('Webtool Backend')).toBeNull();
+      expect(screen.queryByText('keylime-webtool-backend')).toBeNull();
+
+      expect(await screen.findByText('keylime-verifier')).toBeInTheDocument();
+      expect(screen.getByText('keylime-registrar')).toBeInTheDocument();
+      expect(screen.getByText('https://verifier:8881/version')).toBeInTheDocument();
+      expect(screen.getByText('https://registrar:8891/version')).toBeInTheDocument();
+
+      const { settingsApi } = await import('@/api/settings');
+      const { performanceApi } = await import('@/api/performance');
+      expect(settingsApi.getKeylime).not.toHaveBeenCalled();
+      expect(performanceApi.integrations).not.toHaveBeenCalled();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('marks backend-oriented sections unavailable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () =>
+      new Response(JSON.stringify(VERSION_OK), { headers: { 'Content-Type': 'application/json' } })));
+    try {
+      vi.clearAllMocks();
+      renderWithProviders(<Integrations />);
+      fireEvent.click(screen.getByRole('button', { name: /list view/i }));
+      expect(await screen.findByText('keylime-verifier')).toBeInTheDocument();
+      expect(screen.getAllByText('Not available in Direct Mode')).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

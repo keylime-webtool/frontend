@@ -5,7 +5,9 @@ import { buildLoginRedirectUrl } from '@/auth/session';
 import { TIME_RANGES } from '@/types';
 import type { User } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
+import { useIsDirectMode } from '@/hooks/useConnectionMode';
 import { useVisualizationStore } from '@/store/visualizationStore';
+import { DirectModeIndicator } from '@/components/direct/DirectModeIndicator';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 
 const PERSON_GLYPH = '\u{1F464}';
@@ -50,6 +52,7 @@ export function TopBar({ selectedTimeRange, onTimeRangeChange, onToggleSidebar }
   const location = useLocation();
   const { user, logout } = useAuth();
   const { theme, setTheme } = useVisualizationStore();
+  const isDirectMode = useIsDirectMode();
 
   const handleSignOut = async () => {
     try {
@@ -114,6 +117,8 @@ export function TopBar({ selectedTimeRange, onTimeRangeChange, onToggleSidebar }
         </div>
 
         <div className="topbar__actions">
+          {isDirectMode && <DirectModeIndicator />}
+
           <button
             className="topbar__theme-toggle"
             aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
@@ -123,7 +128,7 @@ export function TopBar({ selectedTimeRange, onTimeRangeChange, onToggleSidebar }
             {theme === 'light' ? '\u263E' : '\u2600'}
           </button>
 
-          <NotificationBell />
+          {!isDirectMode && <NotificationBell />}
 
           <button
             className="topbar__settings"
@@ -134,7 +139,8 @@ export function TopBar({ selectedTimeRange, onTimeRangeChange, onToggleSidebar }
             &#x2699;
           </button>
 
-          {user ? (
+          {/* SR-032: dashboard auth/RBAC UI must not render in Direct Mode. */}
+          {!isDirectMode && (user ? (
             <>
               <button
                 className="topbar__user"
@@ -165,7 +171,7 @@ export function TopBar({ selectedTimeRange, onTimeRangeChange, onToggleSidebar }
             >
               Sign in
             </Link>
-          )}
+          ))}
         </div>
       </div>
     </header>
