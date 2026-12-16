@@ -30,6 +30,25 @@
   border-left-color: var(--color-warning, #f9ab00);
 }
 
+/* Application-level toasts (API success/error feedback) */
+.toast--success {
+  border-left-color: var(--color-success, #34a853);
+}
+
+.toast--error {
+  border-left-color: var(--color-danger, #ea4335);
+}
+
+.toast--app .toast__content {
+  cursor: default;
+}
+
+.toast__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
 .toast__content {
   flex: 1;
   display: flex;

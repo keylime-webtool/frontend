@@ -1,7 +1,13 @@
 export type { Severity } from './severity';
 export type { Agent, AgentState, AgentListParams, AgentPcrValues, ImaLogEntry, BootLogEntry, ImaLogResponse, BootLogResponse } from './agent';
 export type { Attestation, AttestationSummary, AttestationTimelinePoint, FailureCategoryCount, AttestationIncident, FailureType } from './attestation';
-export type { Policy, PolicyImpactResult, PolicyKind } from './policy';
+export type {
+  Policy,
+  ApprovalStatus,
+  PolicyChange,
+  ImpactAnalysis,
+  PolicyKind,
+} from './policy';
 export type { Certificate, CertificateExpirySummary, CertificateStatus, CertificateTimelineEntry, CertificateType, ExpiryCategory, ValidationStatus } from './certificate';
 export type { Alert, AlertSummary, AlertSeverity, AlertState, AlertType } from './alert';
 export type { KeylimeNotificationType, NotificationRecord, NotificationListParams } from './notification';

@@ -4,19 +4,19 @@ import { useNavigate } from 'react-router';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { alertCenterPath, keylimeTypeLabel, notificationMessage } from '@/utils/notificationDisplay';
 import type { NotificationRecord } from '@/types';
-import { ToastContext } from './ToastContext';
+import { ToastContext, type AppToast } from './ToastContext';
 import './ToastProvider.css';
 
 const TOAST_AUTO_DISMISS_MS = 8000;
 
-interface ToastEntry {
-  id: string;
-  notification: NotificationRecord;
-}
+type ToastEntry =
+  | { id: string; kind: 'notification'; notification: NotificationRecord }
+  | { id: string; kind: 'app'; appToast: AppToast };
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastEntry[]>([]);
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const appToastIdRef = useRef(0);
 
   const dismissToast = useCallback((toastId: string) => {
     const timer = timersRef.current.get(toastId);
@@ -28,7 +28,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const showToast = useCallback((notification: NotificationRecord) => {
-    setToasts((current) => [...current, { id: notification.id, notification }]);
+    setToasts((current) => [...current, { id: notification.id, kind: 'notification', notification }]);
+  }, []);
+
+  const showAppToast = useCallback((appToast: AppToast) => {
+    appToastIdRef.current += 1;
+    const id = `app-toast-${appToastIdRef.current}`;
+    setToasts((current) => [...current, { id, kind: 'app', appToast }]);
   }, []);
 
   useEffect(() => {
@@ -47,7 +53,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={{ showToast, showAppToast }}>
       {children}
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
     </ToastContext.Provider>
@@ -63,17 +69,35 @@ function ToastViewport({
 }) {
   return createPortal(
     <div className="toast-viewport">
-      {toasts.map((toast) => (
-        <Toast key={toast.id} toast={toast} onDismiss={onDismiss} />
-      ))}
+      {toasts.map((toast) =>
+        toast.kind === 'notification' ? (
+          <NotificationToast
+            key={toast.id}
+            notification={toast.notification}
+            onDismiss={() => onDismiss(toast.id)}
+          />
+        ) : (
+          <AppToastCard
+            key={toast.id}
+            toastId={toast.id}
+            toast={toast.appToast}
+            onDismiss={() => onDismiss(toast.id)}
+          />
+        ),
+      )}
     </div>,
     document.body,
   );
 }
 
-function Toast({ toast, onDismiss }: { toast: ToastEntry; onDismiss: (toastId: string) => void }) {
+function NotificationToast({
+  notification,
+  onDismiss,
+}: {
+  notification: NotificationRecord;
+  onDismiss: () => void;
+}) {
   const navigate = useNavigate();
-  const notification = toast.notification;
   const critical = notification.severity === 'critical';
 
   return (
@@ -98,7 +122,36 @@ function Toast({ toast, onDismiss }: { toast: ToastEntry; onDismiss: (toastId: s
       <button
         className="toast__dismiss"
         aria-label={`Dismiss notification ${notification.id}`}
-        onClick={() => onDismiss(toast.id)}
+        onClick={onDismiss}
+      >
+        &times;
+      </button>
+    </div>
+  );
+}
+
+function AppToastCard({
+  toast,
+  toastId,
+  onDismiss,
+}: {
+  toast: AppToast;
+  toastId: string;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      className={`toast toast--app toast--${toast.level}`}
+      role={toast.level === 'error' ? 'alert' : 'status'}
+    >
+      <div className="toast__content">
+        <div className="toast__title">{toast.title}</div>
+        <div className="toast__message">{toast.message}</div>
+      </div>
+      <button
+        className="toast__dismiss"
+        aria-label={`Dismiss ${toast.level} toast ${toastId}`}
+        onClick={onDismiss}
       >
         &times;
       </button>
