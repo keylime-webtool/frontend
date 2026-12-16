@@ -32,14 +32,19 @@ describe('agentsApi', () => {
     expect(mockGet).toHaveBeenCalledWith('/agents/search', { params: { q: 'host1' } });
   });
 
-  it('action calls POST /agents/:id/action', async () => {
+  it('action calls POST /agents/:id/actions/:action', async () => {
     await agentsApi.action('abc', 'reactivate');
-    expect(mockPost).toHaveBeenCalledWith('/agents/abc/action', { action: 'reactivate' });
+    expect(mockPost).toHaveBeenCalledWith('/agents/abc/actions/reactivate');
   });
 
-  it('bulkAction calls POST /agents/bulk-action', async () => {
+  it('deleteAgent calls POST /agents/:id/actions/delete (FR-019)', async () => {
+    await agentsApi.deleteAgent('abc');
+    expect(mockPost).toHaveBeenCalledWith('/agents/abc/actions/delete');
+  });
+
+  it('bulkAction calls POST /agents/bulk', async () => {
     await agentsApi.bulkAction(['a', 'b'], 'delete');
-    expect(mockPost).toHaveBeenCalledWith('/agents/bulk-action', { agent_ids: ['a', 'b'], action: 'delete' });
+    expect(mockPost).toHaveBeenCalledWith('/agents/bulk', { agent_ids: ['a', 'b'], action: 'delete' });
   });
 
   it('timeline calls GET /agents/:id/timeline', async () => {

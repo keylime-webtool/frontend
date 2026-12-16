@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AgentList } from '../AgentList';
+import { ToastProvider } from '@/components/notifications/ToastProvider';
 import { useConnectionModeStore } from '@/store/connectionModeStore';
+import { useAuthStore } from '@/store/authStore';
 import type { DirectAgentRow } from '@/api/direct/types';
 
 const mockNavigate = vi.fn();
@@ -25,6 +27,7 @@ vi.mock('@/api/agents', () => ({
       },
     }),
     search: vi.fn().mockResolvedValue({ data: [] }),
+    bulkAction: vi.fn().mockResolvedValue({ data: { action: 'delete', total: 0, succeeded: 0, failed: 0 } }),
   },
 }));
 
@@ -50,13 +53,16 @@ vi.mock('@/api/client', () => ({
 
 function renderList() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const result = render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
-        <AgentList />
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter>
+          <AgentList />
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
+  return { ...result, qc };
 }
 
 const DEFAULT_LIST_RESPONSE = {
@@ -79,6 +85,7 @@ async function restoreDefaultListMock() {
 beforeEach(async () => {
   mockNavigate.mockClear();
   useConnectionModeStore.setState({ mode: 'production', verifierUrl: '', registrarUrl: '' });
+  useAuthStore.setState({ user: null, isAuthenticated: false });
   directFleetState.data = [];
   await restoreDefaultListMock();
 });
@@ -325,5 +332,85 @@ describe('AgentList in Direct Mode — state handling (SDD 3.3.3)', () => {
       fireEvent.change(screen.getByLabelText('Filter by state'), { target: { value: option } });
       await waitFor(() => expect(screen.queryByText('d-start')).not.toBeInTheDocument());
     }
+  });
+});
+
+function signInAs(role: 'viewer' | 'operator' | 'admin') {
+  useAuthStore.setState({
+    user: { id: 'u1', name: 'Test User', role },
+    isAuthenticated: true,
+  });
+}
+
+describe('AgentList — bulk Delete (FR-016 / FR-019)', () => {
+  it('renders the bulk toolbar with a disabled Delete button for Admin', async () => {
+    signInAs('admin');
+    renderList();
+    expect(await screen.findByText('agent-001')).toBeInTheDocument();
+    const deleteButton = screen.getByRole('button', { name: 'Delete' });
+    expect(deleteButton).toBeDisabled();
+  });
+
+  it.each(['viewer', 'operator'] as const)(
+    'does NOT render Delete controls for %s (FR-019)',
+    async (role) => {
+      signInAs(role);
+      renderList();
+      expect(await screen.findByText('agent-001')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Bulk actions')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Select all rows')).not.toBeInTheDocument();
+    },
+  );
+
+  it('enables Delete once rows are selected and sends every checked id', async () => {
+    signInAs('admin');
+    const { qc } = renderList();
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+    expect(await screen.findByText('agent-001')).toBeInTheDocument();
+
+    const deleteButton = screen.getByRole('button', { name: 'Delete' });
+    fireEvent.click(screen.getByLabelText('Select row agent-001'));
+    fireEvent.click(screen.getByLabelText('Select row agent-002'));
+    await waitFor(() => expect(deleteButton).toBeEnabled());
+
+    fireEvent.click(deleteButton);
+    const dialog = await screen.findByRole('dialog', { name: 'Delete selected agents?' });
+    expect(dialog.textContent).toContain('2');
+    expect(dialog.textContent).toContain('irreversible');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    const { agentsApi } = await import('@/api/agents');
+    await waitFor(() =>
+      expect(agentsApi.bulkAction).toHaveBeenCalledWith(['agent-001', 'agent-002'], 'delete'));
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['agents'] });
+    expect(await screen.findByText('Agents deleted')).toBeInTheDocument();
+    // Selection clears after a successful bulk delete.
+    expect(screen.getByLabelText('Select row agent-001')).not.toBeChecked();
+    expect(screen.getByLabelText('Select row agent-002')).not.toBeChecked();
+  });
+
+  it('shows an error toast and keeps the state intact on API failure', async () => {
+    signInAs('admin');
+    const { agentsApi } = await import('@/api/agents');
+    vi.mocked(agentsApi.bulkAction).mockRejectedValueOnce({
+      response: {
+        status: 502,
+        data: { error: { code: 'VERIFIER_UNREACHABLE', message: 'verifier unreachable' } },
+      },
+    } as never);
+    renderList();
+    expect(await screen.findByText('agent-001')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Select row agent-001'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete selected agents?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('verifier unreachable')).toBeInTheDocument();
+    // No state corruption: the selection and rows are untouched.
+    expect(screen.getByLabelText('Select row agent-001')).toBeChecked();
+    expect(screen.getByText('agent-002')).toBeInTheDocument();
   });
 });
