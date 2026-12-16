@@ -4,18 +4,60 @@ import { DataTable } from '@/components/common/DataTable';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { useAuth } from '@/hooks/useAuth';
 import { policiesApi } from '@/api/policies';
+import { apiErrorMessage } from '@/utils/apiErrors';
 import type { Policy } from '@/types';
+import { PolicyFormModal } from './PolicyFormModal';
+import { EditPolicyModal } from './EditPolicyModal';
 
 const KIND_LABELS: Record<string, string> = {
   ima: 'IMA',
   measured_boot: 'Measured Boot',
 };
 
-export function Policies() {
-  const { canWrite } = useAuth();
-  const [search, setSearch] = useState('');
+const LIST_FAILED_MESSAGE = 'Failed to load policies. Check the backend connection and retry.';
 
-  const { data, isLoading } = useQuery({
+type ComposerState =
+  | { view: 'none' }
+  | { view: 'form'; mode: 'create' | 'import' }
+  | { view: 'edit'; policy: Policy };
+
+const PRIMARY_BUTTON_STYLE: React.CSSProperties = {
+  padding: '8px 20px',
+  background: 'var(--color-primary)',
+  color: 'white',
+  border: 'none',
+  borderRadius: 'var(--radius-sm)',
+  fontSize: '14px',
+  fontWeight: 500,
+  cursor: 'pointer',
+};
+
+const SECONDARY_BUTTON_STYLE: React.CSSProperties = {
+  padding: '8px 20px',
+  background: 'var(--color-surface)',
+  color: 'var(--color-text)',
+  border: '1px solid var(--color-border)',
+  borderRadius: 'var(--radius-sm)',
+  fontSize: '14px',
+  cursor: 'pointer',
+};
+
+const EDIT_BUTTON_STYLE: React.CSSProperties = {
+  padding: '4px 12px',
+  background: 'var(--color-surface)',
+  color: 'var(--color-text)',
+  border: '1px solid var(--color-border)',
+  borderRadius: 'var(--radius-sm)',
+  fontSize: '12px',
+  cursor: 'pointer',
+};
+
+export function Policies() {
+  const { isAdmin } = useAuth();
+  const [search, setSearch] = useState('');
+  const [composer, setComposer] = useState<ComposerState>({ view: 'none' });
+
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ['policies'],
     queryFn: () => policiesApi.list(),
     select: (res) => res.data,
@@ -35,23 +77,40 @@ export function Policies() {
     return unique.filter((p) => p.name.toLowerCase().includes(normalizedSearch));
   }, [data, normalizedSearch]);
 
-  const columns = useMemo(() => [
-    { key: 'name', header: 'Name', sortable: true },
-    {
-      key: 'kind',
-      header: 'Type',
-      sortable: true,
+  const columns = useMemo(() => {
+    const base = [
+      { key: 'name', header: 'Name', sortable: true },
+      {
+        key: 'kind',
+        header: 'Type',
+        sortable: true,
+        render: (row: Policy) => (
+          <StatusBadge label={KIND_LABELS[row.kind] ?? row.kind ?? '--'} variant="info" />
+        ),
+      },
+      { key: 'checksum', header: 'Checksum', render: (row: Policy) => (
+        <span style={{ fontFamily: 'monospace', fontSize: '12px' }}>
+          {row.checksum ? `${row.checksum.substring(0, 12)}...` : '--'}
+        </span>
+      )},
+      { key: 'updated_at', header: 'Last Updated', sortable: true },
+    ];
+    if (!isAdmin()) return base;
+    return [...base, {
+      key: 'actions',
+      header: 'Actions',
       render: (row: Policy) => (
-        <StatusBadge label={KIND_LABELS[row.kind] ?? row.kind ?? '--'} variant="info" />
+        <button
+          type="button"
+          style={EDIT_BUTTON_STYLE}
+          aria-label={`Edit policy ${row.name}`}
+          onClick={() => setComposer({ view: 'edit', policy: row })}
+        >
+          Edit
+        </button>
       ),
-    },
-    { key: 'checksum', header: 'Checksum', render: (row: Policy) => (
-      <span style={{ fontFamily: 'monospace', fontSize: '12px' }}>
-        {row.checksum ? `${row.checksum.substring(0, 12)}...` : '--'}
-      </span>
-    )},
-    { key: 'updated_at', header: 'Last Updated', sortable: true },
-  ], []);
+    }];
+  }, [isAdmin]);
 
   return (
     <div>
@@ -79,30 +138,19 @@ export function Policies() {
           }}
           aria-label="Search policies"
         />
-        {canWrite() && (
+        {isAdmin() && (
           <>
             <button
-              style={{
-                padding: '8px 20px',
-                background: 'var(--color-primary)',
-                color: 'white',
-                border: 'none',
-                borderRadius: 'var(--radius-sm)',
-                fontSize: '14px',
-                fontWeight: 500,
-              }}
+              type="button"
+              style={PRIMARY_BUTTON_STYLE}
+              onClick={() => setComposer({ view: 'form', mode: 'create' })}
             >
               New Policy
             </button>
             <button
-              style={{
-                padding: '8px 20px',
-                background: 'var(--color-surface)',
-                color: 'var(--color-text)',
-                border: '1px solid var(--color-border)',
-                borderRadius: 'var(--radius-sm)',
-                fontSize: '14px',
-              }}
+              type="button"
+              style={SECONDARY_BUTTON_STYLE}
+              onClick={() => setComposer({ view: 'form', mode: 'import' })}
             >
               Import
             </button>
@@ -110,7 +158,11 @@ export function Policies() {
         )}
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <div className="placeholder" role="alert">
+          <div className="placeholder__text">{apiErrorMessage(error, LIST_FAILED_MESSAGE)}</div>
+        </div>
+      ) : isLoading ? (
         <div className="placeholder">
           <div className="placeholder__text">Loading policies...</div>
         </div>
@@ -119,6 +171,21 @@ export function Policies() {
           columns={columns}
           data={items}
           keyField="id"
+        />
+      )}
+
+      {composer.view === 'form' && (
+        <PolicyFormModal
+          mode={composer.mode}
+          onCancel={() => setComposer({ view: 'none' })}
+          onCreated={() => setComposer({ view: 'none' })}
+        />
+      )}
+      {composer.view === 'edit' && (
+        <EditPolicyModal
+          policy={composer.policy}
+          onCancel={() => setComposer({ view: 'none' })}
+          onDone={() => setComposer({ view: 'none' })}
         />
       )}
     </div>

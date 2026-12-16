@@ -29,14 +29,23 @@ describe('policiesApi', () => {
     expect(mockGet).toHaveBeenCalledWith('/policies/pol-1');
   });
 
-  it('create calls POST /policies', async () => {
-    await policiesApi.create({ name: 'new' });
-    expect(mockPost).toHaveBeenCalledWith('/policies', { name: 'new' });
+  it('create calls POST /policies with name, kind and content', async () => {
+    await policiesApi.create({ name: 'new', kind: 'ima', content: 'allowlist...' });
+    expect(mockPost).toHaveBeenCalledWith('/policies', {
+      name: 'new',
+      kind: 'ima',
+      content: 'allowlist...',
+    });
   });
 
-  it('update calls PUT /policies/:id', async () => {
-    await policiesApi.update('pol-1', { name: 'updated' });
-    expect(mockPut).toHaveBeenCalledWith('/policies/pol-1', { name: 'updated' });
+  it('update calls PUT /policies/:id with content only', async () => {
+    await policiesApi.update('pol-1', { content: 'updated content' });
+    expect(mockPut).toHaveBeenCalledWith('/policies/pol-1', { content: 'updated content' });
+  });
+
+  it('approveChange calls POST /policies/changes/:id/approve', async () => {
+    await policiesApi.approveChange('chg-1');
+    expect(mockPost).toHaveBeenCalledWith('/policies/changes/chg-1/approve');
   });
 
   it('delete calls DELETE /policies/:id', async () => {
@@ -49,19 +58,19 @@ describe('policiesApi', () => {
     expect(mockGet).toHaveBeenCalledWith('/policies/pol-1/versions');
   });
 
-  it('diff calls GET with from/to params', async () => {
+  it('diff calls GET with v1/v2 params', async () => {
     await policiesApi.diff('pol-1', 1, 3);
-    expect(mockGet).toHaveBeenCalledWith('/policies/pol-1/diff', { params: { from: 1, to: 3 } });
+    expect(mockGet).toHaveBeenCalledWith('/policies/pol-1/diff', { params: { v1: 1, v2: 3 } });
   });
 
-  it('rollback calls POST /policies/:id/rollback', async () => {
+  it('rollback calls POST /policies/:id/rollback/:version', async () => {
     await policiesApi.rollback('pol-1', 2);
-    expect(mockPost).toHaveBeenCalledWith('/policies/pol-1/rollback', { version: 2 });
+    expect(mockPost).toHaveBeenCalledWith('/policies/pol-1/rollback/2');
   });
 
-  it('impactAnalysis calls POST /policies/impact-analysis', async () => {
+  it('impactAnalysis calls POST /policies/:id/impact', async () => {
     await policiesApi.impactAnalysis('pol-1');
-    expect(mockPost).toHaveBeenCalledWith('/policies/impact-analysis', { policy_id: 'pol-1' });
+    expect(mockPost).toHaveBeenCalledWith('/policies/pol-1/impact');
   });
 
   it('assignmentMatrix calls GET /policies/assignment-matrix', async () => {

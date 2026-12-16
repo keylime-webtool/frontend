@@ -1,5 +1,15 @@
 import apiClient from './client';
-import type { Policy, PolicyImpactResult } from '@/types';
+import type { ImpactAnalysis, Policy, PolicyChange, PolicyKind } from '@/types';
+
+export interface CreatePolicyRequest {
+  name: string;
+  kind: PolicyKind;
+  content: string;
+}
+
+export interface UpdatePolicyRequest {
+  content: string;
+}
 
 export const policiesApi = {
   list() {
@@ -10,12 +20,16 @@ export const policiesApi = {
     return apiClient.get<Policy>(`/policies/${policyId}`);
   },
 
-  create(data: Partial<Policy>) {
+  create(data: CreatePolicyRequest) {
     return apiClient.post<Policy>('/policies', data);
   },
 
-  update(policyId: string, data: Partial<Policy>) {
-    return apiClient.put<Policy>(`/policies/${policyId}`, data);
+  update(policyId: string, data: UpdatePolicyRequest) {
+    return apiClient.put<PolicyChange>(`/policies/${policyId}`, data);
+  },
+
+  approveChange(changeId: string) {
+    return apiClient.post<PolicyChange>(`/policies/changes/${changeId}/approve`);
   },
 
   delete(policyId: string) {
@@ -23,26 +37,24 @@ export const policiesApi = {
   },
 
   versions(policyId: string) {
-    return apiClient.get(`/policies/${policyId}/versions`);
+    return apiClient.get<Policy[]>(`/policies/${policyId}/versions`);
   },
 
-  diff(policyId: string, fromVersion: number, toVersion: number) {
-    return apiClient.get(`/policies/${policyId}/diff`, {
-      params: { from: fromVersion, to: toVersion },
+  diff(policyId: string, v1: number, v2: number) {
+    return apiClient.get<string>(`/policies/${policyId}/diff`, {
+      params: { v1, v2 },
     });
   },
 
   rollback(policyId: string, version: number) {
-    return apiClient.post(`/policies/${policyId}/rollback`, { version });
+    return apiClient.post<Policy>(`/policies/${policyId}/rollback/${version}`);
   },
 
   impactAnalysis(policyId: string) {
-    return apiClient.post<PolicyImpactResult>('/policies/impact-analysis', {
-      policy_id: policyId,
-    });
+    return apiClient.post<ImpactAnalysis>(`/policies/${policyId}/impact`);
   },
 
   assignmentMatrix() {
-    return apiClient.get('/policies/assignment-matrix');
+    return apiClient.get(`/policies/assignment-matrix`);
   },
 };
