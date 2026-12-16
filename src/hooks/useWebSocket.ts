@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 
-const WS_BASE_URL = import.meta.env.VITE_WS_URL || `ws://${window.location.host}/ws`;
+// Match the WebSocket scheme to the serving protocol: the dashboard is
+// served over HTTPS in production, and a hard-coded `ws://` URL is blocked
+// by the CSP (`connect-src 'self' wss:`) and rejected by the TLS-only
+// reverse proxy, crashing the app in Firefox (NS_ERROR_CONTENT_BLOCKED).
+const WS_BASE_URL =
+  import.meta.env.VITE_WS_URL ||
+  `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws`;
 
 const INITIAL_RECONNECT_DELAY_MS = 1000;
 const MAX_RECONNECT_DELAY_MS = 30000;
@@ -28,7 +34,11 @@ export function useWebSocket({ channel, onMessage, enabled = true }: UseWebSocke
 
     function connect() {
       const token = sessionStorage.getItem('access_token');
-      const url = `${WS_BASE_URL}/${channel}${token ? `?token=${token}` : ''}`;
+      // Backend contract (SDD 3.4.4): a single `/ws/events` endpoint where
+      // `token` authenticates the upgrade and `channel` pre-subscribes.
+      const params = new URLSearchParams({ channel });
+      if (token) params.set('token', token);
+      const url = `${WS_BASE_URL}/events?${params.toString()}`;
 
       const ws = new WebSocket(url);
       wsRef.current = ws;
