@@ -38,11 +38,11 @@ afterEach(() => {
 });
 
 describe('useWebSocket', () => {
-  it('creates a WebSocket connection', () => {
+  it('creates a WebSocket connection to the events endpoint with the channel query parameter', () => {
     const onMessage = vi.fn();
     renderHook(() => useWebSocket({ channel: 'test', onMessage }));
     expect(wsInstances).toHaveLength(1);
-    expect(wsInstances[0].url).toContain('/test');
+    expect(wsInstances[0].url).toContain('/ws/events?channel=test');
   });
 
   it('sets connected to true on open', () => {
@@ -79,7 +79,8 @@ describe('useWebSocket', () => {
     sessionStorage.setItem('access_token', 'my-jwt');
     const onMessage = vi.fn();
     renderHook(() => useWebSocket({ channel: 'alerts', onMessage }));
-    expect(wsInstances[0].url).toContain('?token=my-jwt');
+    expect(wsInstances[0].url).toContain('token=my-jwt');
+    expect(wsInstances[0].url).toContain('channel=alerts');
   });
 
   it('reconnects with exponential backoff on close', () => {
