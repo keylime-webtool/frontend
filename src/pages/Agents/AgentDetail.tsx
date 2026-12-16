@@ -8,6 +8,7 @@ import { agentsApi } from '@/api/agents';
 import { notificationsApi } from '@/api/notifications';
 import { useDirectAgentDetail, useDirectRegistrarAgent } from '@/api/direct/hooks';
 import { DirectAgentActions } from './DirectAgentActions';
+import { AgentActions } from './AgentActions';
 import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { useMarkNotificationRead } from '@/hooks/useMarkNotificationRead';
 import { useAuth } from '@/hooks/useAuth';
@@ -121,6 +122,8 @@ export function AgentDetailPage() {
       <FailureEventOverview severityLevel={agent.severity_level} lastEventId={agent.last_event_id} />
 
       {isDirectMode && <DirectAgentActions agentId={id!} />}
+
+      {!isDirectMode && <AgentActions agentId={id!} />}
 
       {!isDirectMode && <RecentNotifications agentId={id!} />}
 

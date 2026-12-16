@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/common/DataTable';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { AgentStateChart } from '@/components/common/AgentStateChart';
@@ -9,6 +9,9 @@ import { useDirectAgentFleet } from '@/api/direct/hooks';
 import type { DirectAgentRow } from '@/api/direct/types';
 import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { useAuth } from '@/hooks/useAuth';
+import { useToasts } from '@/components/notifications/ToastContext';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { extractApiErrorMessage } from '@/utils/apiError';
 import { useFormatTimestamp } from '@/store/visualizationStore';
 import { agentStateLabel, STATE_FILTER_OPTIONS, stateMatchesFilter } from '@/constants/keylimeStates';
 import { agentStateVariant } from '@/constants/agentStateVariants';
@@ -44,12 +47,38 @@ const DIRECT_PAGE_SIZE = 25;
 
 export function AgentList() {
   const navigate = useNavigate();
-  const { canWrite } = useAuth();
+  const { isAdmin } = useAuth();
+  const { showAppToast } = useToasts();
+  const queryClient = useQueryClient();
   const fmtTs = useFormatTimestamp();
   const { isDirectMode, isBackendMode } = useConnectionMode();
   const [searchParams, setSearchParams] = useSearchParams();
   const [page, setPage] = useState(1);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: (ids: string[]) => agentsApi.bulkAction(ids, 'delete'),
+    onSuccess: (_result, ids) => {
+      void queryClient.invalidateQueries({ queryKey: ['agents'] });
+      setConfirmBulkDelete(false);
+      setSelectedIds([]);
+      showAppToast({
+        title: 'Agents deleted',
+        message: `${ids.length} agent${ids.length === 1 ? '' : 's'} removed from the Keylime Verifier.`,
+        level: 'success',
+      });
+    },
+    onError: (error: unknown) => {
+      setConfirmBulkDelete(false);
+      showAppToast({
+        title: 'Bulk delete failed',
+        message: extractApiErrorMessage(error, 'The agents could not be deleted.'),
+        level: 'error',
+      });
+    },
+  });
 
   const search = useMemo(() => searchParams.get('q') ?? '', [searchParams]);
   const stateFilter = useMemo(() => searchParams.get('state') ?? '', [searchParams]);
@@ -231,6 +260,45 @@ export function AgentList() {
         )}
       </div>
 
+      {isBackendMode && isAdmin() && (
+        <div
+          className="section"
+          style={{ display: 'flex', gap: '12px', alignItems: 'center', padding: '12px 20px' }}
+          aria-label="Bulk actions"
+        >
+          <span style={{ fontSize: '14px', color: 'var(--color-text-secondary)' }}>
+            {selectedIds.length} agent{selectedIds.length === 1 ? '' : 's'} selected
+          </span>
+          <button
+            type="button"
+            onClick={() => setConfirmBulkDelete(true)}
+            disabled={selectedIds.length === 0 || bulkDeleteMutation.isPending}
+            style={bulkButtonStyle(selectedIds.length > 0)}
+          >
+            Delete
+          </button>
+        </div>
+      )}
+      {confirmBulkDelete && (
+        <ConfirmDialog
+          title="Delete selected agents?"
+          message={
+            <>
+              This permanently removes{' '}
+              <strong>
+                {selectedIds.length} agent{selectedIds.length === 1 ? '' : 's'}
+              </strong>{' '}
+              from the Keylime Verifier. The selected agents disappear from the fleet.
+              This action is <strong>irreversible</strong>.
+            </>
+          }
+          confirmLabel="Delete"
+          destructive
+          onCancel={() => setConfirmBulkDelete(false)}
+          onConfirm={() => bulkDeleteMutation.mutate(selectedIds)}
+        />
+      )}
+
       {loading ? (
         <div className="placeholder">
           <div className="placeholder__text">Loading agents...</div>
@@ -249,7 +317,13 @@ export function AgentList() {
             data={items}
             keyField="id"
             onRowClick={(row) => navigate(`/agents/${row.id}`)}
-            selectable={!isDirectMode && canWrite()}
+            // FR-016/FR-019: the bulk toolbar currently offers Delete only,
+            // which is Admin-only. Operator bulk actions (Reactivate, Stop,
+            // Reassign Policy, Export) are spec'd follow-ups; checkboxes
+            // appear once any Operator action lands.
+            selectable={!isDirectMode && isAdmin()}
+            selectedKeys={selectedIds}
+            onSelectionChange={setSelectedIds}
           />
           {totalPages > 1 && (
             <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginTop: '16px' }}>
@@ -398,5 +472,19 @@ function headerButtonStyle(background: string, color: string): React.CSSProperti
     background,
     color,
     cursor: 'pointer',
+  };
+}
+
+function bulkButtonStyle(enabled: boolean): React.CSSProperties {
+  return {
+    padding: '8px 16px',
+    fontSize: '14px',
+    fontWeight: 500,
+    border: 'none',
+    borderRadius: 'var(--radius-sm)',
+    background: 'var(--color-danger, #ea4335)',
+    color: 'white',
+    cursor: enabled ? 'pointer' : 'not-allowed',
+    opacity: enabled ? 1 : 0.5,
   };
 }

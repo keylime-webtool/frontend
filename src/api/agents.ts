@@ -29,6 +29,15 @@ function canonicalizeAgentResponse<T extends { data: unknown }>(response: T): T 
   return response;
 }
 
+/** FR-019 agent actions accepted by the backend action endpoints. */
+export type AgentActionName = 'reactivate' | 'stop' | 'delete';
+
+/**
+ * FR-016 bulk actions accepted by POST /agents/bulk. Reassign Policy and
+ * Export are spec'd follow-ups and not implemented yet.
+ */
+export type AgentBulkActionName = 'reactivate' | 'stop' | 'delete';
+
 export const agentsApi = {
   list(params?: AgentListParams) {
     return apiClient
@@ -48,12 +57,22 @@ export const agentsApi = {
       .then(canonicalizeAgentResponse);
   },
 
-  action(agentId: string, action: string) {
-    return apiClient.post(`/agents/${agentId}/action`, { action });
+  action(agentId: string, action: AgentActionName) {
+    return apiClient.post(`/agents/${agentId}/actions/${action}`);
   },
 
-  bulkAction(agentIds: string[], action: string) {
-    return apiClient.post('/agents/bulk-action', { agent_ids: agentIds, action });
+  /**
+   * FR-019: removes the agent from the Keylime Verifier. This is a POST
+   * against the actions path, not a DELETE verb — the backend records
+   * dashboard-initiated deletes so fleet reconciliation does not flag
+   * them as external removals (FR-101).
+   */
+  deleteAgent(agentId: string) {
+    return apiClient.post(`/agents/${agentId}/actions/delete`);
+  },
+
+  bulkAction(agentIds: string[], action: AgentBulkActionName) {
+    return apiClient.post('/agents/bulk', { agent_ids: agentIds, action });
   },
 
   timeline(agentId: string) {

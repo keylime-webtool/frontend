@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AgentDetailPage } from '../AgentDetail';
+import { ToastProvider } from '@/components/notifications/ToastProvider';
+import { useAuthStore } from '@/store/authStore';
 
 const mockNavigate = vi.fn();
 vi.mock('react-router', async () => {
@@ -40,6 +42,7 @@ vi.mock('@/api/agents', () => ({
       ],
     }),
     raw: vi.fn().mockResolvedValue({ data: { test: 'data' } }),
+    deleteAgent: vi.fn().mockResolvedValue({ data: null }),
   },
 }));
 
@@ -82,19 +85,23 @@ vi.mock('@/api/notifications', () => ({
 
 function renderDetail() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const result = render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/agents/agent-001']}>
-        <Routes>
-          <Route path="/agents/:id" element={<AgentDetailPage />} />
-        </Routes>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/agents/agent-001']}>
+          <Routes>
+            <Route path="/agents/:id" element={<AgentDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
+  return { ...result, qc };
 }
 
 beforeEach(() => {
   mockNavigate.mockClear();
+  useAuthStore.setState({ user: null, isAuthenticated: false });
 });
 
 describe('AgentDetailPage', () => {
@@ -280,5 +287,98 @@ describe('AgentDetailPage', () => {
     expect(await screen.findByText('Agent stopped responding')).toBeInTheDocument();
     const { notificationsApi } = await import('@/api/notifications');
     expect(notificationsApi.list).toHaveBeenCalledWith({ agent_id: 'agent-001' });
+  });
+});
+
+function signInAs(role: 'viewer' | 'operator' | 'admin') {
+  useAuthStore.setState({
+    user: { id: 'u1', name: 'Test User', role },
+    isAuthenticated: true,
+  });
+}
+
+describe('AgentDetailPage — Delete action (FR-019)', () => {
+  it('renders the Delete action for Admin', async () => {
+    signInAs('admin');
+    renderDetail();
+    expect(await screen.findByText('Agent Actions')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  it.each(['viewer', 'operator'] as const)(
+    'does NOT render the Delete action for %s (FR-019 acceptance scenario)',
+    async (role) => {
+      signInAs(role);
+      renderDetail();
+      expect(await screen.findByText('agent-001')).toBeInTheDocument();
+      expect(screen.queryByText('Agent Actions')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('confirm calls the delete API, invalidates queries, and navigates back', async () => {
+    signInAs('admin');
+    const { qc } = renderDetail();
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Delete agent?' });
+    expect(dialog.textContent).toContain('agent-001');
+    expect(dialog.textContent).toContain('irreversible');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    const { agentsApi } = await import('@/api/agents');
+    await waitFor(() => expect(agentsApi.deleteAgent).toHaveBeenCalledWith('agent-001'));
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['agents'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['agent', 'agent-001'] });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/agents'));
+    expect(await screen.findByText('Agent deleted')).toBeInTheDocument();
+  });
+
+  it('shows an error toast with the backend message and stays on the page on failure', async () => {
+    signInAs('admin');
+    const { agentsApi } = await import('@/api/agents');
+    vi.mocked(agentsApi.deleteAgent).mockRejectedValueOnce({
+      response: {
+        status: 502,
+        data: { error: { code: 'VERIFIER_UNREACHABLE', message: 'verifier unreachable' } },
+      },
+    } as never);
+    renderDetail();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete agent?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('verifier unreachable')).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/agents');
+  });
+
+  it('surfaces a 404 as agent not found on the verifier', async () => {
+    signInAs('admin');
+    const { agentsApi } = await import('@/api/agents');
+    vi.mocked(agentsApi.deleteAgent).mockRejectedValueOnce({
+      response: { status: 404, data: {} },
+    } as never);
+    renderDetail();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete agent?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Agent not found on the verifier')).toBeInTheDocument();
+  });
+
+  it('cancelling the dialog does not call the API', async () => {
+    signInAs('admin');
+    renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete agent?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    const { agentsApi } = await import('@/api/agents');
+    expect(agentsApi.deleteAgent).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/agents');
   });
 });

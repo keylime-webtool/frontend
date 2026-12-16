@@ -15,6 +15,12 @@ interface DataTableProps<T> {
   onRowClick?: (row: T) => void;
   selectable?: boolean;
   onSelectionChange?: (selectedKeys: string[]) => void;
+  /**
+   * Controlled selection. When provided, the table renders the caller's
+   * selection and reports every toggle via onSelectionChange, letting
+   * pages reset checkboxes after a bulk action.
+   */
+  selectedKeys?: string[];
   emptyMessage?: string;
 }
 
@@ -26,11 +32,20 @@ export function DataTable<T extends Record<string, any>>({
   onRowClick,
   selectable = false,
   onSelectionChange,
+  selectedKeys,
   emptyMessage = 'No data available',
 }: DataTableProps<T>) {
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [internalSelected, setInternalSelected] = useState<Set<string>>(new Set());
+
+  const isControlled = selectedKeys !== undefined;
+  const selected = isControlled ? new Set(selectedKeys) : internalSelected;
+
+  const applySelection = (next: Set<string>) => {
+    if (!isControlled) setInternalSelected(next);
+    onSelectionChange?.(Array.from(next));
+  };
 
   const handleSort = (key: string) => {
     if (sortKey === key) {
@@ -48,18 +63,15 @@ export function DataTable<T extends Record<string, any>>({
     } else {
       next.add(key);
     }
-    setSelected(next);
-    onSelectionChange?.(Array.from(next));
+    applySelection(next);
   };
 
   const toggleAll = () => {
     if (selected.size === rows.length) {
-      setSelected(new Set());
-      onSelectionChange?.([]);
+      applySelection(new Set());
     } else {
       const all = rows.map((row) => String(row[keyField]));
-      setSelected(new Set(all));
-      onSelectionChange?.(all);
+      applySelection(new Set(all));
     }
   };
 
