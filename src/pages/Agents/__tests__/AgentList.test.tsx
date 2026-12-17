@@ -414,3 +414,95 @@ describe('AgentList — bulk Delete (FR-016 / FR-019)', () => {
     expect(screen.getByText('agent-002')).toBeInTheDocument();
   });
 });
+
+describe('AgentList — bulk Delete chained Registrar removal (FR-109)', () => {
+  async function openBulkDeleteDialog() {
+    renderList();
+    expect(await screen.findByText('agent-001')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Select row agent-001'));
+    fireEvent.click(screen.getByLabelText('Select row agent-002'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    return screen.findByRole('dialog', { name: 'Delete selected agents?' });
+  }
+
+  it('offers the registration-removal checkbox unchecked by default with the explanatory text', async () => {
+    signInAs('admin');
+    const dialog = await openBulkDeleteDialog();
+
+    const checkbox = within(dialog).getByLabelText('Also delete Registrar registration');
+    expect(checkbox).not.toBeChecked();
+    expect(dialog.textContent).toContain(
+      'A removed registration requires the agent to re-register with the Registrar before it can be re-attested.',
+    );
+  });
+
+  it('unchecked confirm sends no remove_registration flag for the whole selection', async () => {
+    signInAs('admin');
+    const dialog = await openBulkDeleteDialog();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    const { agentsApi } = await import('@/api/agents');
+    await waitFor(() =>
+      expect(agentsApi.bulkAction).toHaveBeenCalledWith(['agent-001', 'agent-002'], 'delete'));
+    expect(agentsApi.bulkAction).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Agents deleted')).toBeInTheDocument();
+  });
+
+  it('checked confirm sends remove_registration for the whole selection', async () => {
+    signInAs('admin');
+    const { agentsApi } = await import('@/api/agents');
+    vi.mocked(agentsApi.bulkAction).mockResolvedValueOnce({
+      data: {
+        action: 'delete',
+        total: 2,
+        succeeded: 2,
+        failed: 0,
+        registration: { requested: true, succeeded: 2, failed: 0, failures: [] },
+      },
+    } as never);
+    const dialog = await openBulkDeleteDialog();
+
+    fireEvent.click(within(dialog).getByLabelText('Also delete Registrar registration'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() =>
+      expect(agentsApi.bulkAction).toHaveBeenCalledWith(
+        ['agent-001', 'agent-002'],
+        'delete',
+        { remove_registration: true },
+      ));
+    expect(await screen.findByText(/removed from the Keylime Verifier and their registrations were removed from the Registrar/)).toBeInTheDocument();
+  });
+
+  it('summarizes partial Registrar-deletion failures per the FR-016 pattern', async () => {
+    signInAs('admin');
+    const { agentsApi } = await import('@/api/agents');
+    vi.mocked(agentsApi.bulkAction).mockResolvedValueOnce({
+      data: {
+        action: 'delete',
+        total: 2,
+        succeeded: 2,
+        failed: 0,
+        registration: {
+          requested: true,
+          succeeded: 1,
+          failed: 1,
+          failures: [{ agent_id: 'agent-002', reason: 'Registrar returned HTTP 503' }],
+        },
+      },
+    } as never);
+    const dialog = await openBulkDeleteDialog();
+
+    fireEvent.click(within(dialog).getByLabelText('Also delete Registrar registration'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    const warning = await screen.findByText('Registrar registrations not fully removed');
+    expect(warning.closest('.toast')).toHaveClass('toast--warning');
+    expect(screen.getByText(/1 succeeded, 1 failed/)).toBeInTheDocument();
+    expect(screen.getByText(/agent-002: Registrar returned HTTP 503/)).toBeInTheDocument();
+    // Verifier deletions are not rolled back — the plain summary never claims failure there.
+    expect(screen.queryByText('Bulk delete failed')).not.toBeInTheDocument();
+  });
+});

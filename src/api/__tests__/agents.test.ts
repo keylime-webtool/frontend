@@ -42,9 +42,36 @@ describe('agentsApi', () => {
     expect(mockPost).toHaveBeenCalledWith('/agents/abc/actions/delete');
   });
 
+  it('deleteAgent sends remove_registration only when chained is requested (FR-109)', async () => {
+    await agentsApi.deleteAgent('abc', { remove_registration: false });
+    expect(mockPost).toHaveBeenCalledWith('/agents/abc/actions/delete');
+
+    vi.clearAllMocks();
+    await agentsApi.deleteAgent('abc', { remove_registration: true });
+    expect(mockPost).toHaveBeenCalledWith('/agents/abc/actions/delete', { remove_registration: true });
+  });
+
+  it('deleteRegistration calls POST /agents/:id/actions/delete-registration (FR-109 retry)', async () => {
+    await agentsApi.deleteRegistration('abc');
+    expect(mockPost).toHaveBeenCalledWith('/agents/abc/actions/delete-registration');
+  });
+
   it('bulkAction calls POST /agents/bulk', async () => {
     await agentsApi.bulkAction(['a', 'b'], 'delete');
     expect(mockPost).toHaveBeenCalledWith('/agents/bulk', { agent_ids: ['a', 'b'], action: 'delete' });
+  });
+
+  it('bulkAction sends remove_registration only when chained is requested (FR-109)', async () => {
+    await agentsApi.bulkAction(['a', 'b'], 'delete', { remove_registration: false });
+    expect(mockPost).toHaveBeenCalledWith('/agents/bulk', { agent_ids: ['a', 'b'], action: 'delete' });
+
+    vi.clearAllMocks();
+    await agentsApi.bulkAction(['a', 'b'], 'delete', { remove_registration: true });
+    expect(mockPost).toHaveBeenCalledWith('/agents/bulk', {
+      agent_ids: ['a', 'b'],
+      action: 'delete',
+      remove_registration: true,
+    });
   });
 
   it('timeline calls GET /agents/:id/timeline', async () => {

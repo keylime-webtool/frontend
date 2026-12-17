@@ -38,6 +38,24 @@ function ToastTrigger({ notification }: { notification: NotificationRecord }) {
   );
 }
 
+function AppToastTrigger({ onAction }: { onAction?: () => void }) {
+  const { showAppToast } = useToasts();
+  return (
+    <button
+      onClick={() =>
+        showAppToast({
+          title: 'Registrar registration remains',
+          message: 'The registration still exists.',
+          level: 'warning',
+          action: onAction ? { label: 'Retry Registrar deletion', onAction } : undefined,
+        })
+      }
+    >
+      Show app toast
+    </button>
+  );
+}
+
 function renderWithToastTrigger(notification: NotificationRecord) {
   return render(
     <MemoryRouter>
@@ -110,5 +128,45 @@ describe('ToastProvider', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'View notification notif-1 in Alert Center' }));
     expect(mockNavigate).toHaveBeenCalledWith('/alerts?severity=critical');
+  });
+
+  describe('app toasts — warning level and retry action (FR-109)', () => {
+    function renderWithAppToastTrigger(onAction?: () => void) {
+      return render(
+        <MemoryRouter>
+          <ToastProvider>
+            <AppToastTrigger onAction={onAction} />
+          </ToastProvider>
+        </MemoryRouter>,
+      );
+    }
+
+    it('renders a warning toast with role=alert and the warning style', () => {
+      renderWithAppToastTrigger();
+      fireEvent.click(screen.getByRole('button', { name: 'Show app toast' }));
+
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveClass('toast--warning');
+      expect(alert).toHaveClass('toast--app');
+      expect(screen.getByText('Registrar registration remains')).toBeInTheDocument();
+    });
+
+    it('renders the action button, runs it, and dismisses the toast', () => {
+      const onAction = vi.fn();
+      renderWithAppToastTrigger(onAction);
+      fireEvent.click(screen.getByRole('button', { name: 'Show app toast' }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retry Registrar deletion' }));
+      expect(onAction).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('never auto-dismisses a toast that carries an action', () => {
+      renderWithAppToastTrigger(vi.fn());
+      fireEvent.click(screen.getByRole('button', { name: 'Show app toast' }));
+
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+    });
   });
 });

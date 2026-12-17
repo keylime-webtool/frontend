@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/common/DataTable';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { AgentStateChart } from '@/components/common/AgentStateChart';
-import { agentsApi } from '@/api/agents';
+import { agentsApi, type BulkActionResult } from '@/api/agents';
 import { useDirectAgentFleet } from '@/api/direct/hooks';
 import type { DirectAgentRow } from '@/api/direct/types';
 import { useConnectionMode } from '@/hooks/useConnectionMode';
@@ -17,6 +17,7 @@ import { agentStateLabel, STATE_FILTER_OPTIONS, stateMatchesFilter } from '@/con
 import { agentStateVariant } from '@/constants/agentStateVariants';
 import type { AgentListParams } from '@/types';
 import { AddAgentForm } from './AddAgentForm';
+import { RegistrationRemovalOption } from './RegistrationRemovalOption';
 
 interface PaginatedAgentData {
   items: AgentRow[];
@@ -57,18 +58,23 @@ export function AgentList() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkRemoveRegistration, setBulkRemoveRegistration] = useState(false);
+
+  interface BulkDeleteVariables {
+    ids: string[];
+    removeRegistration: boolean;
+  }
 
   const bulkDeleteMutation = useMutation({
-    mutationFn: (ids: string[]) => agentsApi.bulkAction(ids, 'delete'),
-    onSuccess: (_result, ids) => {
+    mutationFn: ({ ids, removeRegistration }: BulkDeleteVariables) =>
+      removeRegistration
+        ? agentsApi.bulkAction(ids, 'delete', { remove_registration: true })
+        : agentsApi.bulkAction(ids, 'delete'),
+    onSuccess: (response, { ids, removeRegistration }) => {
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
       setConfirmBulkDelete(false);
       setSelectedIds([]);
-      showAppToast({
-        title: 'Agents deleted',
-        message: `${ids.length} agent${ids.length === 1 ? '' : 's'} removed from the Keylime Verifier.`,
-        level: 'success',
-      });
+      announceBulkDeleteOutcome(response, ids, removeRegistration);
     },
     onError: (error: unknown) => {
       setConfirmBulkDelete(false);
@@ -79,6 +85,42 @@ export function AgentList() {
       });
     },
   });
+
+  /**
+   * FR-016/FR-109: plain success summary, or the FR-016 partial-failure
+   * pattern ("N succeeded, M failed" + per-agent reasons) when the
+   * chained Registrar step failed for part of the selection. The
+   * Verifier deletions are never rolled back. When the backend does
+   * not report the chained step (pre-FR-109 build), the success message
+   * never claims a removal that was not confirmed.
+   */
+  function announceBulkDeleteOutcome(response: unknown, ids: string[], removeRegistration: boolean) {
+    const result = (response as { data?: BulkActionResult } | undefined)?.data;
+    const registration = removeRegistration ? result?.registration : undefined;
+    if (registration && registration.failed > 0) {
+      const reasons = registration.failures.map((failure) => `${failure.agent_id}: ${failure.reason}`).join('; ');
+      showAppToast({
+        title: 'Registrar registrations not fully removed',
+        message: `Registrar registration removal: ${registration.succeeded} succeeded, ${registration.failed} failed. ${reasons}`,
+        level: 'warning',
+      });
+      return;
+    }
+    const registrationsRemoved = registration != null && registration.failed === 0;
+    showAppToast({
+      title: 'Agents deleted',
+      message: registrationsRemoved
+        ? `${ids.length} agent${ids.length === 1 ? '' : 's'} removed from the Keylime Verifier and ${ids.length === 1 ? 'its registration was' : 'their registrations were'} removed from the Registrar.`
+        : `${ids.length} agent${ids.length === 1 ? '' : 's'} removed from the Keylime Verifier.`,
+      level: 'success',
+    });
+  }
+
+  function openBulkDeleteDialog() {
+    // FR-109: the chained option is never pre-checked.
+    setBulkRemoveRegistration(false);
+    setConfirmBulkDelete(true);
+  }
 
   const search = useMemo(() => searchParams.get('q') ?? '', [searchParams]);
   const stateFilter = useMemo(() => searchParams.get('state') ?? '', [searchParams]);
@@ -271,7 +313,7 @@ export function AgentList() {
           </span>
           <button
             type="button"
-            onClick={() => setConfirmBulkDelete(true)}
+            onClick={openBulkDeleteDialog}
             disabled={selectedIds.length === 0 || bulkDeleteMutation.isPending}
             style={bulkButtonStyle(selectedIds.length > 0)}
           >
@@ -295,8 +337,18 @@ export function AgentList() {
           confirmLabel="Delete"
           destructive
           onCancel={() => setConfirmBulkDelete(false)}
-          onConfirm={() => bulkDeleteMutation.mutate(selectedIds)}
-        />
+          onConfirm={() =>
+            bulkDeleteMutation.mutate({
+              ids: selectedIds,
+              removeRegistration: bulkRemoveRegistration,
+            })
+          }
+        >
+          <RegistrationRemovalOption
+            checked={bulkRemoveRegistration}
+            onChange={setBulkRemoveRegistration}
+          />
+        </ConfirmDialog>
       )}
 
       {loading ? (
