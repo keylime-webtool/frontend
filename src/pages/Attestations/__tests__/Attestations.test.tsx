@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, Outlet } from 'react-router';
 import { Attestations } from '../Attestations';
@@ -32,6 +32,30 @@ vi.mock('@/api/attestations', () => ({
         { hour: '2025-01-01T01:00:00Z', successful: 12, failed: 1, timed_out: 0 },
       ],
     }),
+    list: vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: 'rec-1',
+          agent_id: 'agent-001',
+          timestamp: '2025-01-01T00:00:00Z',
+          success: false,
+          failure_type: 'PCR_MISMATCH',
+          failure_reason: 'Agent in Failed state',
+          latency_ms: 45,
+          verifier_id: 'default',
+        },
+        {
+          id: 'rec-2',
+          agent_id: 'agent-002',
+          timestamp: '2025-01-01T01:00:00Z',
+          success: false,
+          failure_type: 'TIMEOUT',
+          failure_reason: 'Agent in Timeout state',
+          latency_ms: 10000,
+          verifier_id: 'default',
+        },
+      ],
+    }),
   },
 }));
 
@@ -39,14 +63,14 @@ function OutletWrapper() {
   return <Outlet context={{ timeRange: '24h' }} />;
 }
 
-function renderAttestations() {
+function renderAttestations(initialEntry = '/attestations') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/attestations']}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route element={<OutletWrapper />}>
             <Route path="/attestations" element={<Attestations />} />
@@ -55,6 +79,12 @@ function renderAttestations() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+/** Scopes queries to the section rendered under the given heading. */
+async function findSection(heading: string) {
+  const title = await screen.findByText(heading);
+  return title.closest('div')!;
 }
 
 describe('Attestations', () => {
@@ -75,9 +105,10 @@ describe('Attestations', () => {
 
   it('renders failure categorization with failure events', async () => {
     renderAttestations();
-    expect(await screen.findByText('PCR Validation')).toBeInTheDocument();
-    expect(await screen.findByText('PCR mismatch')).toBeInTheDocument();
-    expect(await screen.findByText('agent-001')).toBeInTheDocument();
+    const section = await findSection('Failure Categorization');
+    expect(await within(section).findByText('PCR Validation')).toBeInTheDocument();
+    expect(within(section).getByText('PCR mismatch')).toBeInTheDocument();
+    expect(within(section).getByRole('link', { name: 'agent-001' })).toBeInTheDocument();
   });
 
   it('renders section headings', () => {
@@ -85,6 +116,67 @@ describe('Attestations', () => {
     expect(screen.getByText('Failure Categorization')).toBeInTheDocument();
     expect(screen.getByText('Hourly Volume')).toBeInTheDocument();
     expect(screen.getByText('Correlated Incidents')).toBeInTheDocument();
+  });
+
+  it('renders the stored failed attestation records for the range (FR-024 drill-down)', async () => {
+    renderAttestations();
+    const section = await findSection('Failed Attestation Records');
+    // Agent UUIDs link to the agent detail page (FR-082 pattern).
+    const agentLink = await within(section).findByRole('link', { name: 'agent-001' });
+    expect(agentLink).toHaveAttribute('href', '/agents/agent-001');
+    expect(within(section).getByRole('link', { name: 'agent-002' })).toBeInTheDocument();
+    // Failure type and reason are rendered per record.
+    expect(within(section).getByText('PCR Mismatch')).toBeInTheDocument();
+    expect(within(section).getByText('Timeout')).toBeInTheDocument();
+    expect(within(section).getByText('Agent in Failed state')).toBeInTheDocument();
+    expect(within(section).getByText('Agent in Timeout state')).toBeInTheDocument();
+  });
+
+  it('shows a placeholder when no failed attestation records exist', async () => {
+    const { attestationsApi } = await import('@/api/attestations');
+    vi.mocked(attestationsApi.list).mockResolvedValueOnce({ data: [] } as never);
+    renderAttestations();
+    expect(await screen.findByText('No failed attestations recorded in this range')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'agent-001' })).not.toBeInTheDocument();
+  });
+
+  it('?result=failed shows only genuine failures, excluding timeouts', async () => {
+    renderAttestations('/attestations?result=failed');
+    const section = await findSection('Failed Attestation Records');
+    expect(await within(section).findByRole('link', { name: 'agent-001' })).toBeInTheDocument();
+    expect(within(section).queryByRole('link', { name: 'agent-002' })).not.toBeInTheDocument();
+    expect(within(section).getByText('PCR Mismatch')).toBeInTheDocument();
+    expect(within(section).queryByText('Timeout')).not.toBeInTheDocument();
+  });
+
+  it('?result=timed_out shows only timeout records under a matching heading', async () => {
+    renderAttestations('/attestations?result=timed_out');
+    const section = await findSection('Timed-Out Attestation Records');
+    expect(await within(section).findByRole('link', { name: 'agent-002' })).toBeInTheDocument();
+    expect(within(section).queryByRole('link', { name: 'agent-001' })).not.toBeInTheDocument();
+    expect(within(section).getByText('Timeout')).toBeInTheDocument();
+    expect(within(section).queryByText('PCR Mismatch')).not.toBeInTheDocument();
+  });
+
+  it('?result=timed_out shows a placeholder when no timeout records exist', async () => {
+    const { attestationsApi } = await import('@/api/attestations');
+    vi.mocked(attestationsApi.list).mockResolvedValueOnce({
+      data: [
+        {
+          id: 'rec-1',
+          agent_id: 'agent-001',
+          timestamp: '2025-01-01T00:00:00Z',
+          success: false,
+          failure_type: 'PCR_MISMATCH',
+          failure_reason: 'Agent in Failed state',
+          latency_ms: 45,
+          verifier_id: 'default',
+        },
+      ],
+    } as never);
+    renderAttestations('/attestations?result=timed_out');
+    expect(await screen.findByText('No timed-out attestations recorded in this range')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'agent-001' })).not.toBeInTheDocument();
   });
 
   it('renders 100.0% for perfect success rate', async () => {

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useOutletContext, Link } from 'react-router';
+import { useOutletContext, useSearchParams, Link } from 'react-router';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from 'recharts';
@@ -10,6 +10,7 @@ import { attestationsApi } from '@/api/attestations';
 import { useFormatTimestamp } from '@/store/visualizationStore';
 import { humanizeLabel } from '@/utils/humanize';
 import { ATTESTATION_COLORS } from '@/constants/colors';
+import type { StoredAttestationRecord } from '@/types';
 
 interface FailureEvent {
   agent_id: string;
@@ -19,8 +20,32 @@ interface FailureEvent {
   timestamp: string;
 }
 
+const RECORD_ITEM_STYLE: React.CSSProperties = {
+  display: 'flex',
+  justifyContent: 'space-between',
+  alignItems: 'center',
+  gap: '12px',
+  padding: '8px 0',
+  borderBottom: '1px solid var(--color-border)',
+  flexWrap: 'wrap',
+};
+
+/**
+ * Drill-down filter semantics mirroring the backend's `query_counts`:
+ * failed = success=0 AND failure_type != 'TIMEOUT' (NULL included);
+ * timed_out = failure_type = 'TIMEOUT'. The "Failed" and "Timed-Out"
+ * KPI cards on the Dashboard pre-apply one of these via ?result=.
+ */
+function matchesResultFilter(record: StoredAttestationRecord, result: string | null): boolean {
+  if (result === 'failed') return record.failure_type !== 'TIMEOUT';
+  if (result === 'timed_out') return record.failure_type === 'TIMEOUT';
+  return true;
+}
+
 export function Attestations() {
   const { timeRange } = useOutletContext<{ timeRange: string }>();
+  const [searchParams] = useSearchParams();
+  const resultFilter = searchParams.get('result');
   const fmtTs = useFormatTimestamp();
 
   const { data: summary } = useQuery({
@@ -34,6 +59,24 @@ export function Attestations() {
     queryFn: () => attestationsApi.failures(timeRange),
     select: (res) => res.data,
   });
+
+  const { data: failedRecords } = useQuery({
+    queryKey: ['attestations', 'records', timeRange],
+    queryFn: () => attestationsApi.list(timeRange),
+    select: (res) => res.data,
+  });
+
+  const filteredRecords = useMemo(() => {
+    const records = Array.isArray(failedRecords) ? failedRecords : [];
+    return records.filter((record) => matchesResultFilter(record, resultFilter));
+  }, [failedRecords, resultFilter]);
+
+  const recordsTitle = resultFilter === 'timed_out'
+    ? 'Timed-Out Attestation Records'
+    : 'Failed Attestation Records';
+  const recordsEmptyText = resultFilter === 'timed_out'
+    ? 'No timed-out attestations recorded in this range'
+    : 'No failed attestations recorded in this range';
 
   const { data: attestationTimeline } = useQuery({
     queryKey: ['attestations', 'timeline', timeRange],
@@ -141,6 +184,43 @@ export function Attestations() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className="section">
+        <h2 className="section__title">{recordsTitle}</h2>
+        {filteredRecords.length > 0 ? (
+          <ul style={{ listStyle: 'none', padding: 0 }}>
+            {filteredRecords.map((record) => (
+              <li key={record.id} style={RECORD_ITEM_STYLE}>
+                <div>
+                  <Link
+                    to={`/agents/${record.agent_id}`}
+                    style={{ fontSize: '12px', color: 'var(--color-primary)', fontFamily: 'monospace', textDecoration: 'none' }}
+                  >
+                    {record.agent_id}
+                  </Link>
+                  <div style={{ fontWeight: 500 }}>
+                    {humanizeLabel((record.failure_type ?? 'unknown').toLowerCase())}
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
+                    {record.failure_reason ?? ''}
+                  </div>
+                </div>
+                <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
+                  {fmtTs(record.timestamp)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="placeholder">
+            <div className="placeholder__icon">&#x26A0;</div>
+            <div className="placeholder__text">{recordsEmptyText}</div>
+            <div className="placeholder__subtext">
+              Attestation results are recorded by the backend observation loop.
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="section">
