@@ -126,6 +126,19 @@ export function AgentList() {
   const stateFilter = useMemo(() => searchParams.get('state') ?? '', [searchParams]);
   const modeFilter = useMemo(() => searchParams.get('mode') ?? '', [searchParams]);
 
+  // Drill-down links can carry a state the <select> does not offer as a
+  // single option (the multi-state Failed link, or TIMEOUT in Direct
+  // Mode). Without a matching <option> the controlled select renders
+  // blank, hiding the active filter; surface such values as one option
+  // labelled with every requested state's human-readable name.
+  const listedStateValues = useMemo(() => new Set<string>([
+    ...STATE_FILTER_OPTIONS.map((option) => option.value),
+    ...(isBackendMode ? ['PASS', 'FAIL', 'PENDING', 'TIMEOUT'] : []),
+  ]), [isBackendMode]);
+  const unlistedStateFilterLabel = stateFilter && !listedStateValues.has(stateFilter)
+    ? stateFilter.split(',').map((value) => agentStateLabel(value)).join(', ')
+    : null;
+
   const isBackendSearch = isBackendMode && search.trim().length > 0;
 
   const directFleet = useDirectAgentFleet();
@@ -257,6 +270,9 @@ export function AgentList() {
           aria-label="Filter by state"
         >
           <option value="">All states</option>
+          {unlistedStateFilterLabel && (
+            <option value={stateFilter}>{unlistedStateFilterLabel}</option>
+          )}
           <optgroup label="Pull Mode">
             {STATE_FILTER_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
