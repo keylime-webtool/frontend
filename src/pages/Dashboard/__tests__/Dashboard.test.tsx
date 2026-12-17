@@ -82,6 +82,17 @@ describe('Dashboard', () => {
     expect(screen.getByText('Urgent Alerts')).toBeInTheDocument();
   });
 
+  it('Failed/Timed-Out Attestations cards drill into differentiated record lists (Backend Mode)', async () => {
+    renderDashboard();
+    // Values fall back to the agent-state-derived counts (1 failed, 1 timed
+    // out of 4 attested); the drill-down follows the event-count semantics
+    // of those cards: Attestation Analytics pre-filtered per outcome.
+    expect(await screen.findByRole('link', { name: 'Failed Attestations: 1' }))
+      .toHaveAttribute('href', '/attestations?result=failed');
+    expect(await screen.findByRole('link', { name: 'Timed-Out Attestations: 1' }))
+      .toHaveAttribute('href', '/attestations?result=timed_out');
+  });
+
   it('uses fallback agent attestation stats when summary is null', async () => {
     renderDashboard();
     // 4 attested agents (GET_QUOTE, FAILED, PASS, TIMEOUT); 1 failed + 1 timed out → 50%

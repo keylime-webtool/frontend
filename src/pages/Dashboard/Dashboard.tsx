@@ -163,14 +163,19 @@ export function Dashboard() {
           value={isDirectMode ? (directKpis?.failedCount ?? '--') : (attestationSummary?.total_failed ?? agentAttestation?.failedCount ?? '--')}
           variant="danger"
           subtitle={isDirectMode ? 'agents currently in a failed state' : `in last ${timeRange}`}
-          linkTo="/agents?state=FAILED,INVALID_QUOTE,TENANT_FAILED,FAIL"
+          // Backend Mode counts attestation *records* in the range, so the
+          // drill-down is Attestation Analytics filtered to genuine
+          // failures (FR-084 maps attestation analytics KPIs there);
+          // Direct Mode counts *currently* failed agents, so it drills
+          // into the filtered fleet list.
+          linkTo={isDirectMode ? '/agents?state=FAILED,INVALID_QUOTE,TENANT_FAILED,FAIL' : '/attestations?result=failed'}
         />
         <KpiCard
           title="Timed-Out Attestations"
           value={isDirectMode ? (directKpis?.timedOutCount ?? '--') : (attestationSummary?.total_timed_out ?? agentAttestation?.timedOutCount ?? '--')}
           variant="warning"
           subtitle={isDirectMode ? 'agents currently in the timeout state' : `in last ${timeRange}`}
-          linkTo="/agents?state=TIMEOUT"
+          linkTo={isDirectMode ? '/agents?state=TIMEOUT' : '/attestations?result=timed_out'}
         />
         <KpiCard
           title="Urgent Alerts"
