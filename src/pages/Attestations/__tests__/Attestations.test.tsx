@@ -158,6 +158,37 @@ describe('Attestations', () => {
     expect(within(section).queryByText('PCR Mismatch')).not.toBeInTheDocument();
   });
 
+  it('?result=failed also excludes timeouts from Failure Categorization', async () => {
+    const { attestationsApi } = await import('@/api/attestations');
+    // Real backend shape: SCREAMING_SNAKE_CASE failure_type (get_failures).
+    vi.mocked(attestationsApi.failures).mockResolvedValueOnce({
+      data: [
+        { agent_id: 'agent-001', detail: 'Agent in QuoteInvalid state', failure_type: 'QUOTE_INVALID', severity: 'CRITICAL', timestamp: '2025-01-01T00:00:00Z' },
+        { agent_id: 'agent-002', detail: 'Agent in Timeout state', failure_type: 'TIMEOUT', severity: 'MEDIUM', timestamp: '2025-01-01T01:00:00Z' },
+      ],
+    } as never);
+    renderAttestations('/attestations?result=failed');
+    const section = await findSection('Failure Categorization');
+    expect(await within(section).findByRole('link', { name: 'agent-001' })).toBeInTheDocument();
+    expect(within(section).queryByRole('link', { name: 'agent-002' })).not.toBeInTheDocument();
+    expect(within(section).queryByText('TIMEOUT')).not.toBeInTheDocument();
+  });
+
+  it('?result=timed_out also excludes genuine failures from Failure Categorization', async () => {
+    const { attestationsApi } = await import('@/api/attestations');
+    vi.mocked(attestationsApi.failures).mockResolvedValueOnce({
+      data: [
+        { agent_id: 'agent-001', detail: 'Agent in QuoteInvalid state', failure_type: 'QUOTE_INVALID', severity: 'CRITICAL', timestamp: '2025-01-01T00:00:00Z' },
+        { agent_id: 'agent-002', detail: 'Agent in Timeout state', failure_type: 'TIMEOUT', severity: 'MEDIUM', timestamp: '2025-01-01T01:00:00Z' },
+      ],
+    } as never);
+    renderAttestations('/attestations?result=timed_out');
+    const section = await findSection('Failure Categorization');
+    expect(await within(section).findByRole('link', { name: 'agent-002' })).toBeInTheDocument();
+    expect(within(section).queryByRole('link', { name: 'agent-001' })).not.toBeInTheDocument();
+    expect(within(section).queryByText('QUOTE INVALID')).not.toBeInTheDocument();
+  });
+
   it('?result=timed_out shows a placeholder when no timeout records exist', async () => {
     const { attestationsApi } = await import('@/api/attestations');
     vi.mocked(attestationsApi.list).mockResolvedValueOnce({

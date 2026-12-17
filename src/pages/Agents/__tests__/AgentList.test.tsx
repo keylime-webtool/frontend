@@ -51,12 +51,12 @@ vi.mock('@/api/client', () => ({
   getBackendUrl: () => 'http://localhost:8080',
 }));
 
-function renderList() {
+function renderList(initialEntry?: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const result = render(
     <QueryClientProvider client={qc}>
       <ToastProvider>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={initialEntry ? [initialEntry] : undefined}>
           <AgentList />
         </MemoryRouter>
       </ToastProvider>
@@ -258,6 +258,36 @@ describe('AgentList page', () => {
     expect(await screen.findByText('p-agent')).toBeInTheDocument();
     expect(screen.getByText('pr-agent')).toBeInTheDocument();
     expect(screen.queryByText('qr-agent')).not.toBeInTheDocument();
+  });
+
+  it('arriving with the multi-state Failed drill-down filters rows and shows the filter in the select', async () => {
+    await stubListItems([
+      { id: 'failed-agent', ip: '10.0.0.1', port: 9002, state: 'FAILED', attestation_mode: 'Pull', last_attestation: null, failure_count: 3 },
+      { id: 'fail-agent', ip: '10.0.0.2', port: 9002, state: 'FAIL', attestation_mode: 'Push', last_attestation: null, failure_count: 1 },
+      { id: 'timeout-agent', ip: '10.0.0.3', port: 9002, state: 'TIMEOUT', attestation_mode: 'Push', last_attestation: null, failure_count: 0 },
+      { id: 'ok-agent', ip: '10.0.0.4', port: 9002, state: 'GET_QUOTE', attestation_mode: 'Pull', last_attestation: null, failure_count: 0 },
+    ]);
+    renderList('/agents?state=FAILED,INVALID_QUOTE,TENANT_FAILED,FAIL');
+    expect(await screen.findByText('failed-agent')).toBeInTheDocument();
+    expect(screen.getByText('fail-agent')).toBeInTheDocument();
+    expect(screen.queryByText('timeout-agent')).not.toBeInTheDocument();
+    expect(screen.queryByText('ok-agent')).not.toBeInTheDocument();
+    const select = screen.getByLabelText('Filter by state') as HTMLSelectElement;
+    expect(select.value).toBe('FAILED,INVALID_QUOTE,TENANT_FAILED,FAIL');
+    const selectedOption = Array.from(select.querySelectorAll('option'))
+      .find((option) => (option as HTMLOptionElement).value === select.value);
+    expect(selectedOption?.textContent).toBe('Failed, Invalid Quote, Tenant Quote Failed, Fail');
+  });
+
+  it('arriving with ?state=TIMEOUT shows only timeout rows', async () => {
+    await stubListItems([
+      { id: 'failed-agent', ip: '10.0.0.1', port: 9002, state: 'FAILED', attestation_mode: 'Pull', last_attestation: null, failure_count: 3 },
+      { id: 'timeout-agent', ip: '10.0.0.3', port: 9002, state: 'TIMEOUT', attestation_mode: 'Push', last_attestation: null, failure_count: 0 },
+    ]);
+    renderList('/agents?state=TIMEOUT');
+    expect(await screen.findByText('timeout-agent')).toBeInTheDocument();
+    expect(screen.queryByText('failed-agent')).not.toBeInTheDocument();
+    expect((screen.getByLabelText('Filter by state') as HTMLSelectElement).value).toBe('TIMEOUT');
   });
 });
 

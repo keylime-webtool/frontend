@@ -36,10 +36,15 @@ const RECORD_ITEM_STYLE: React.CSSProperties = {
  * timed_out = failure_type = 'TIMEOUT'. The "Failed" and "Timed-Out"
  * KPI cards on the Dashboard pre-apply one of these via ?result=.
  */
-function matchesResultFilter(record: StoredAttestationRecord, result: string | null): boolean {
-  if (result === 'failed') return record.failure_type !== 'TIMEOUT';
-  if (result === 'timed_out') return record.failure_type === 'TIMEOUT';
+function failureTypeMatchesResult(failureType: string | null | undefined, result: string | null): boolean {
+  const normalized = failureType?.trim().toUpperCase() ?? null;
+  if (result === 'failed') return normalized !== 'TIMEOUT';
+  if (result === 'timed_out') return normalized === 'TIMEOUT';
   return true;
+}
+
+function matchesResultFilter(record: StoredAttestationRecord, result: string | null): boolean {
+  return failureTypeMatchesResult(record.failure_type, result);
 }
 
 export function Attestations() {
@@ -70,6 +75,14 @@ export function Attestations() {
     const records = Array.isArray(failedRecords) ? failedRecords : [];
     return records.filter((record) => matchesResultFilter(record, resultFilter));
   }, [failedRecords, resultFilter]);
+
+  // The Failure Categorization list comes from the same stored records
+  // (GET /attestations/failures) and must honor the same drill-down
+  // filter, otherwise a "Failed" click still shows timeout entries.
+  const filteredFailures = useMemo(() => {
+    const events = (Array.isArray(failures) ? failures : []) as unknown as FailureEvent[];
+    return events.filter((event) => failureTypeMatchesResult(event.failure_type, resultFilter));
+  }, [failures, resultFilter]);
 
   const recordsTitle = resultFilter === 'timed_out'
     ? 'Timed-Out Attestation Records'
@@ -131,9 +144,9 @@ export function Attestations() {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
         <div className="section">
           <h2 className="section__title">Failure Categorization</h2>
-          {Array.isArray(failures) && failures.length > 0 ? (
+          {filteredFailures.length > 0 ? (
             <ul style={{ listStyle: 'none', padding: 0 }}>
-              {(failures as unknown as FailureEvent[]).map((f, i) => (
+              {filteredFailures.map((f, i) => (
                 <li key={f.agent_id + i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--color-border)' }}>
                   <div>
                     <div style={{ fontWeight: 500 }}>{humanizeLabel(f.failure_type)}</div>
@@ -147,7 +160,9 @@ export function Attestations() {
           ) : (
             <div className="placeholder">
               <div className="placeholder__icon">&#x1F4CA;</div>
-              <div className="placeholder__text">No failures recorded</div>
+              <div className="placeholder__text">
+                {resultFilter === 'timed_out' ? 'No timed-out failures recorded' : 'No failures recorded'}
+              </div>
             </div>
           )}
         </div>
