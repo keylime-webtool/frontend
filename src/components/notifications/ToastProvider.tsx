@@ -40,6 +40,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     for (const toast of toasts) {
       if (timersRef.current.has(toast.id)) continue;
+      // FR-109: a toast carrying an action (retry affordance) never
+      // auto-dismisses — the user must be able to reach the action.
+      if (toast.kind === 'app' && toast.appToast.action) continue;
       timersRef.current.set(
         toast.id,
         setTimeout(() => dismissToast(toast.id), TOAST_AUTO_DISMISS_MS),
@@ -142,11 +145,22 @@ function AppToastCard({
   return (
     <div
       className={`toast toast--app toast--${toast.level}`}
-      role={toast.level === 'error' ? 'alert' : 'status'}
+      role={toast.level === 'success' ? 'status' : 'alert'}
     >
       <div className="toast__content">
         <div className="toast__title">{toast.title}</div>
         <div className="toast__message">{toast.message}</div>
+        {toast.action && (
+          <button
+            className="toast__navigate"
+            onClick={() => {
+              toast.action?.onAction();
+              onDismiss();
+            }}
+          >
+            {toast.action.label}
+          </button>
+        )}
       </div>
       <button
         className="toast__dismiss"

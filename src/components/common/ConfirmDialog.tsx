@@ -3,6 +3,12 @@ import './common.css';
 interface ConfirmDialogProps {
   title: string;
   message: React.ReactNode;
+  /**
+   * Optional extra dialog content rendered between the message and the
+   * action buttons — e.g. the FR-109 chained-delete checkbox. Callers
+   * own the state of anything rendered here.
+   */
+  children?: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
@@ -17,6 +23,7 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({
   title,
   message,
+  children,
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   destructive = false,
@@ -34,6 +41,7 @@ export function ConfirmDialog({
       >
         <h2 className="dialog__title">{title}</h2>
         <div className="dialog__message">{message}</div>
+        {children ? <div className="dialog__options">{children}</div> : null}
         <div className="dialog__actions">
           <button
             type="button"

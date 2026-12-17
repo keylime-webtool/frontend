@@ -43,6 +43,7 @@ vi.mock('@/api/agents', () => ({
     }),
     raw: vi.fn().mockResolvedValue({ data: { test: 'data' } }),
     deleteAgent: vi.fn().mockResolvedValue({ data: null }),
+    deleteRegistration: vi.fn().mockResolvedValue({ data: { registration: 'removed', warning: null } }),
   },
 }));
 
@@ -380,5 +381,138 @@ describe('AgentDetailPage — Delete action (FR-019)', () => {
     const { agentsApi } = await import('@/api/agents');
     expect(agentsApi.deleteAgent).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalledWith('/agents');
+  });
+});
+
+describe('AgentDetailPage — Delete action chained Registrar removal (FR-109)', () => {
+  async function openDeleteDialog() {
+    renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    return screen.findByRole('dialog', { name: 'Delete agent?' });
+  }
+
+  it('offers the registration-removal checkbox unchecked by default with the explanatory text', async () => {
+    signInAs('admin');
+    const dialog = await openDeleteDialog();
+
+    const checkbox = within(dialog).getByLabelText('Also delete Registrar registration');
+    expect(checkbox).not.toBeChecked();
+    expect(dialog.textContent).toContain(
+      'A removed registration requires the agent to re-register with the Registrar before it can be re-attested.',
+    );
+  });
+
+  it('unchecked confirm sends no remove_registration flag', async () => {
+    signInAs('admin');
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    const { agentsApi } = await import('@/api/agents');
+    await waitFor(() => expect(agentsApi.deleteAgent).toHaveBeenCalledTimes(1));
+    expect(agentsApi.deleteAgent).toHaveBeenCalledWith('agent-001');
+    expect(await screen.findByText('Agent deleted')).toBeInTheDocument();
+  });
+
+  it('checked confirm sends remove_registration and reports both deletions', async () => {
+    signInAs('admin');
+    const { agentsApi } = await import('@/api/agents');
+    vi.mocked(agentsApi.deleteAgent).mockResolvedValueOnce({
+      data: { verifier_deleted: true, registration: 'removed', warning: null },
+    } as never);
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByLabelText('Also delete Registrar registration'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() =>
+      expect(agentsApi.deleteAgent).toHaveBeenCalledWith('agent-001', { remove_registration: true }));
+    expect(await screen.findByText(/registration was removed from the Registrar/)).toBeInTheDocument();
+    expect(screen.queryByText('Registrar registration remains')).not.toBeInTheDocument();
+  });
+
+  it('Registrar 404 resolved by the backend is a success without a warning', async () => {
+    signInAs('admin');
+    const { agentsApi } = await import('@/api/agents');
+    // The backend resolves a Registrar 404 to registration: "no_registration".
+    vi.mocked(agentsApi.deleteAgent).mockResolvedValueOnce({
+      data: { verifier_deleted: true, registration: 'no_registration', warning: null },
+    } as never);
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByLabelText('Also delete Registrar registration'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText(/registration was removed from the Registrar/)).toBeInTheDocument();
+    expect(screen.queryByText('Registrar registration remains')).not.toBeInTheDocument();
+  });
+
+  it('Registrar failure warns about the remaining registration and the retry targets only the Registrar deletion', async () => {
+    signInAs('admin');
+    const { agentsApi } = await import('@/api/agents');
+    vi.mocked(agentsApi.deleteAgent).mockResolvedValueOnce({
+      data: {
+        verifier_deleted: true,
+        registration: 'failed',
+        warning: {
+          agent_id: 'agent-001',
+          message: 'The Keylime Registrar could not remove the registration for agent agent-001: Registrar returned HTTP 503. The agent remains registered with the Registrar.',
+        },
+      },
+    } as never);
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByLabelText('Also delete Registrar registration'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    // Verifier deletion succeeded — the warning names the agent and its
+    // remaining registration; the Verifier deletion is not rolled back.
+    const warning = await screen.findByText('Registrar registration remains');
+    expect(warning.closest('.toast')).toHaveClass('toast--warning');
+    expect(screen.getByText(/Agent agent-001 was deleted from the Keylime Verifier/)).toBeInTheDocument();
+    expect(screen.getByText(/remains registered with the Registrar/)).toBeInTheDocument();
+    expect(screen.getByText(/must re-register with the Registrar/)).toBeInTheDocument();
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/agents'));
+
+    // Retry re-issues ONLY the Registrar deletion via the dedicated endpoint.
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Registrar deletion' }));
+    await waitFor(() => expect(agentsApi.deleteRegistration).toHaveBeenCalledWith('agent-001'));
+    expect(agentsApi.deleteAgent).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Registrar registration removed')).toBeInTheDocument();
+  });
+
+  it('keeps the retry affordance when the Registrar retry fails again', async () => {
+    signInAs('admin');
+    const { agentsApi } = await import('@/api/agents');
+    vi.mocked(agentsApi.deleteAgent).mockResolvedValueOnce({
+      data: { verifier_deleted: true, registration: 'failed', warning: null },
+    } as never);
+    vi.mocked(agentsApi.deleteRegistration).mockResolvedValueOnce({
+      data: { registration: 'failed', warning: null },
+    } as never);
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByLabelText('Also delete Registrar registration'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Registrar registration remains')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Registrar deletion' }));
+
+    expect(await screen.findByText('Registrar registration remains')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry Registrar deletion' })).toBeInTheDocument();
+    expect(agentsApi.deleteRegistration).toHaveBeenCalledTimes(1);
+  });
+
+  it('never claims a registration removal the backend did not confirm (pre-FR-109 backend)', async () => {
+    signInAs('admin');
+    // Default deleteAgent mock resolves { data: null } — a backend built
+    // before FR-109 ignores the flag and reports nothing.
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByLabelText('Also delete Registrar registration'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Registrar deletion not confirmed')).toBeInTheDocument();
+    expect(screen.queryByText(/registration was removed from the Registrar/)).not.toBeInTheDocument();
   });
 });

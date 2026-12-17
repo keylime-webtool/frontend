@@ -496,6 +496,11 @@ a.kpi-card {
   color: var(--color-text-secondary);
 }
 
+/* Optional interactive options below the message (FR-109 checkbox) */
+.dialog__options {
+  margin: 0 0 20px;
+}
+
 .dialog__actions {
   display: flex;
   justify-content: flex-end;

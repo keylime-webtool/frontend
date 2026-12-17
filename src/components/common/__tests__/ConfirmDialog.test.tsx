@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { ConfirmDialog } from '../ConfirmDialog';
 
 describe('ConfirmDialog', () => {
@@ -56,5 +56,23 @@ describe('ConfirmDialog', () => {
     );
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Abort' })).toBeInTheDocument();
+  });
+
+  it('renders children inside the dialog without altering its accessible name (FR-109)', () => {
+    render(
+      <ConfirmDialog
+        title="Delete agent?"
+        message="m"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      >
+        <label>
+          <input type="checkbox" defaultChecked={false} onChange={() => undefined} />
+          Also delete Registrar registration
+        </label>
+      </ConfirmDialog>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Delete agent?' });
+    expect(within(dialog).getByLabelText('Also delete Registrar registration')).not.toBeChecked();
   });
 });
