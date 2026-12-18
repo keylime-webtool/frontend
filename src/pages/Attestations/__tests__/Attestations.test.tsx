@@ -1,8 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, Outlet, useLocation } from 'react-router';
 import { Attestations } from '../Attestations';
+import type { AttestationFailuresParams, AttestationFailure, PaginatedResponse } from '@/types';
 
 vi.mock('@/api/attestations', () => ({
   attestationsApi: {
@@ -16,15 +17,21 @@ vi.mock('@/api/attestations', () => ({
       },
     }),
     failures: vi.fn().mockResolvedValue({
-      data: [
-        {
-          agent_id: 'agent-001',
-          detail: 'PCR mismatch',
-          failure_type: 'pcr_validation',
-          severity: 'critical',
-          timestamp: '2025-01-01T00:00:00Z',
-        },
-      ],
+      data: {
+        items: [
+          {
+            agent_id: 'agent-001',
+            detail: 'PCR mismatch',
+            failure_type: 'pcr_validation',
+            severity: 'critical',
+            timestamp: '2025-01-01T00:00:00Z',
+          },
+        ],
+        page: 1,
+        page_size: 25,
+        total_items: 1,
+        total_pages: 1,
+      },
     }),
     timeline: vi.fn().mockResolvedValue({
       data: [
@@ -91,7 +98,7 @@ function renderAttestations(initialEntry = '/attestations') {
 /** Scopes queries to the section rendered under the given heading. */
 async function findSection(heading: string) {
   const title = await screen.findByText(heading);
-  return title.closest('div')!;
+  return title.closest('.section') as HTMLElement;
 }
 
 describe('Attestations', () => {
@@ -165,35 +172,26 @@ describe('Attestations', () => {
     expect(within(section).queryByText('PCR Mismatch')).not.toBeInTheDocument();
   });
 
-  it('?result=failed also excludes timeouts from Failure Categorization', async () => {
-    const { attestationsApi } = await import('@/api/attestations');
-    // Real backend shape: SCREAMING_SNAKE_CASE failure_type (get_failures).
-    vi.mocked(attestationsApi.failures).mockResolvedValueOnce({
-      data: [
-        { agent_id: 'agent-001', detail: 'Agent in QuoteInvalid state', failure_type: 'QUOTE_INVALID', severity: 'CRITICAL', timestamp: '2025-01-01T00:00:00Z' },
-        { agent_id: 'agent-002', detail: 'Agent in Timeout state', failure_type: 'TIMEOUT', severity: 'MEDIUM', timestamp: '2025-01-01T01:00:00Z' },
-      ],
-    } as never);
+  it('?result=failed scopes the Failure Categorization request to genuine failures', async () => {
     renderAttestations('/attestations?result=failed');
-    const section = await findSection('Failure Categorization');
-    expect(await within(section).findByRole('link', { name: 'agent-001' })).toBeInTheDocument();
-    expect(within(section).queryByRole('link', { name: 'agent-002' })).not.toBeInTheDocument();
-    expect(within(section).queryByText('TIMEOUT')).not.toBeInTheDocument();
+    await findSection('Failure Categorization');
+    const { attestationsApi } = await import('@/api/attestations');
+    expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
+      page: 1,
+      page_size: 25,
+      result: 'failed',
+    });
   });
 
-  it('?result=timed_out also excludes genuine failures from Failure Categorization', async () => {
-    const { attestationsApi } = await import('@/api/attestations');
-    vi.mocked(attestationsApi.failures).mockResolvedValueOnce({
-      data: [
-        { agent_id: 'agent-001', detail: 'Agent in QuoteInvalid state', failure_type: 'QUOTE_INVALID', severity: 'CRITICAL', timestamp: '2025-01-01T00:00:00Z' },
-        { agent_id: 'agent-002', detail: 'Agent in Timeout state', failure_type: 'TIMEOUT', severity: 'MEDIUM', timestamp: '2025-01-01T01:00:00Z' },
-      ],
-    } as never);
+  it('?result=timed_out scopes the Failure Categorization request to timeouts', async () => {
     renderAttestations('/attestations?result=timed_out');
-    const section = await findSection('Failure Categorization');
-    expect(await within(section).findByRole('link', { name: 'agent-002' })).toBeInTheDocument();
-    expect(within(section).queryByRole('link', { name: 'agent-001' })).not.toBeInTheDocument();
-    expect(within(section).queryByText('QUOTE INVALID')).not.toBeInTheDocument();
+    await findSection('Failure Categorization');
+    const { attestationsApi } = await import('@/api/attestations');
+    expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
+      page: 1,
+      page_size: 25,
+      result: 'timed_out',
+    });
   });
 
   it('?result=timed_out shows a placeholder when no timeout records exist', async () => {
@@ -315,6 +313,185 @@ describe('Attestations', () => {
       const section = await findSection('Failed Attestation Records');
       expect(await within(section).findByRole('link', { name: 'agent-001' })).toBeInTheDocument();
       expect(within(section).getByRole('link', { name: 'agent-002' })).toBeInTheDocument();
+    });
+  });
+
+  describe('FR-111 paginated failure categorization list', () => {
+    const TOTAL_FAILURES = 500;
+
+    function paginatedFailures(
+      items: AttestationFailure[],
+      { page = 1, pageSize = 25, totalItems = items.length, totalPages }: {
+        page?: number;
+        pageSize?: number;
+        totalItems?: number;
+        totalPages?: number;
+      } = {},
+    ): PaginatedResponse<AttestationFailure> {
+      return {
+        items,
+        page,
+        page_size: pageSize,
+        total_items: totalItems,
+        total_pages: totalPages ?? Math.max(1, Math.ceil(totalItems / pageSize)),
+      };
+    }
+
+    function failureEvent(agentId: string): AttestationFailure {
+      return {
+        agent_id: agentId,
+        detail: 'Agent in Failed state',
+        failure_type: 'PCR_MISMATCH',
+        severity: 'CRITICAL',
+        timestamp: '2025-01-01T00:00:00Z',
+      };
+    }
+
+    /** Mirrors FR-112: echoes the requested page; beyond the last page
+     * the items are empty but the totals stay correct. */
+    beforeEach(async () => {
+      const { attestationsApi } = await import('@/api/attestations');
+      vi.mocked(attestationsApi.failures).mockImplementation(((
+        _timeRange: string | undefined,
+        params: AttestationFailuresParams = {},
+      ) => {
+        const page = params.page ?? 1;
+        const pageSize = params.page_size ?? 25;
+        const totalPages = Math.ceil(TOTAL_FAILURES / pageSize);
+        const items = page > totalPages ? [] : [failureEvent(`agent-page-${page}`)];
+        return Promise.resolve({ data: paginatedFailures(items, { page, pageSize, totalItems: TOTAL_FAILURES, totalPages }) });
+      }) as never);
+    });
+
+    it('requests the first page with the default page size on load', async () => {
+      renderAttestations();
+      await screen.findByText('agent-page-1');
+      const { attestationsApi } = await import('@/api/attestations');
+      expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
+        page: 1,
+        page_size: 25,
+        result: undefined,
+      });
+    });
+
+    it('fetches the requested page through the Next/Previous controls', async () => {
+      renderAttestations();
+      await screen.findByText('agent-page-1');
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      expect(await screen.findByText('agent-page-2')).toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('page=2');
+      const { attestationsApi } = await import('@/api/attestations');
+      expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
+        page: 2,
+        page_size: 25,
+        result: undefined,
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+      expect(await screen.findByText('agent-page-1')).toBeInTheDocument();
+      expect(screen.getByTestId('location')).not.toHaveTextContent('page=');
+    });
+
+    it('jumps to the first and last page through the First/Last controls', async () => {
+      renderAttestations('/attestations?page=2&page_size=50');
+      await screen.findByText('agent-page-2');
+      fireEvent.click(screen.getByRole('button', { name: 'First' }));
+      expect(await screen.findByText('agent-page-1')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Last' }));
+      expect(await screen.findByText('agent-page-10')).toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('page=10');
+    });
+
+    it('requests the new page size and resets to page 1 when entries per page changes', async () => {
+      renderAttestations('/attestations?page=2&page_size=10');
+      await screen.findByText('agent-page-2');
+      fireEvent.change(screen.getByLabelText('Entries per page'), { target: { value: '50' } });
+      expect(await screen.findByText('agent-page-1')).toBeInTheDocument();
+      const { attestationsApi } = await import('@/api/attestations');
+      expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
+        page: 1,
+        page_size: 50,
+        result: undefined,
+      });
+      expect(screen.getByTestId('location')).toHaveTextContent('page_size=50');
+      expect(screen.getByTestId('location')).not.toHaveTextContent('page=2');
+    });
+
+    it('renders the pagination footer from backend metadata', async () => {
+      renderAttestations('/attestations?page=2&page_size=50');
+      await screen.findByText('agent-page-2');
+      expect(screen.getByText('Showing 51-100 of 500 failures | Page 2 of 10')).toBeInTheDocument();
+    });
+
+    it('resets to page 1 when the FR-110 result filter changes', async () => {
+      renderAttestations('/attestations?page=3');
+      await screen.findByText('agent-page-3');
+      fireEvent.click(screen.getByRole('button', { name: /Timed Out/ }));
+      expect(await screen.findByText('agent-page-1')).toBeInTheDocument();
+      const { attestationsApi } = await import('@/api/attestations');
+      expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
+        page: 1,
+        page_size: 25,
+        result: 'timed_out',
+      });
+    });
+
+    it('restores result, page, and page size from the URL on load', async () => {
+      renderAttestations('/attestations?result=failed&page=2&page_size=50');
+      await screen.findByText('agent-page-2');
+      const { attestationsApi } = await import('@/api/attestations');
+      expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
+        page: 2,
+        page_size: 50,
+        result: 'failed',
+      });
+    });
+
+    it('keeps the FR-082 agent hyperlink on the rendered page', async () => {
+      renderAttestations('/attestations?page=2');
+      const section = await findSection('Failure Categorization');
+      const agentLink = await within(section).findByRole('link', { name: 'agent-page-2' });
+      expect(agentLink).toHaveAttribute('href', '/agents/agent-page-2');
+    });
+
+    it('shows the empty state and hides pagination for an empty result set', async () => {
+      const { attestationsApi } = await import('@/api/attestations');
+      vi.mocked(attestationsApi.failures).mockResolvedValueOnce(
+        { data: paginatedFailures([], { totalItems: 0, totalPages: 0 }) } as never,
+      );
+      renderAttestations();
+      expect(await screen.findByText('No failures recorded')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
+    });
+
+    it('moves to the last valid page when the requested page is beyond the end', async () => {
+      const { attestationsApi } = await import('@/api/attestations');
+      vi.mocked(attestationsApi.failures).mockResolvedValueOnce(
+        { data: paginatedFailures([], { page: 7, pageSize: 25, totalItems: 120, totalPages: 5 }) } as never,
+      );
+      renderAttestations('/attestations?page=7');
+      expect(await screen.findByText('agent-page-5')).toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('page=5');
+      expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
+        page: 5,
+        page_size: 25,
+        result: undefined,
+      });
+    });
+
+    it('degrades to a single client-filtered page against a pre-FR-112 backend', async () => {
+      const { attestationsApi } = await import('@/api/attestations');
+      vi.mocked(attestationsApi.failures).mockResolvedValueOnce({
+        data: [
+          { agent_id: 'agent-001', detail: 'Agent in QuoteInvalid state', failure_type: 'QUOTE_INVALID', severity: 'CRITICAL', timestamp: '2025-01-01T00:00:00Z' },
+          { agent_id: 'agent-002', detail: 'Agent in Timeout state', failure_type: 'TIMEOUT', severity: 'MEDIUM', timestamp: '2025-01-01T01:00:00Z' },
+        ],
+      } as never);
+      renderAttestations('/attestations?result=failed');
+      const section = await findSection('Failure Categorization');
+      expect(await within(section).findByRole('link', { name: 'agent-001' })).toBeInTheDocument();
+      expect(within(section).queryByRole('link', { name: 'agent-002' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Showing \d+-\d+ of/)).not.toBeInTheDocument();
     });
   });
 });

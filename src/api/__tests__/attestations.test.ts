@@ -30,6 +30,13 @@ describe('attestationsApi', () => {
     expect(mockGet).toHaveBeenCalledWith('/attestations/failures', { params: { range: '1h' } });
   });
 
+  it('failures forwards pagination and result filter params (FR-112)', async () => {
+    await attestationsApi.failures('24h', { page: 2, page_size: 50, result: 'failed' });
+    expect(mockGet).toHaveBeenCalledWith('/attestations/failures', {
+      params: { range: '24h', page: 2, page_size: 50, result: 'failed' },
+    });
+  });
+
   it('incidents calls GET with range param', async () => {
     await attestationsApi.incidents('30d');
     expect(mockGet).toHaveBeenCalledWith('/attestations/incidents', { params: { range: '30d' } });

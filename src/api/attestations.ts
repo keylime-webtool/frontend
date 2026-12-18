@@ -1,9 +1,11 @@
 import apiClient from './client';
 import type {
+  AttestationFailure,
+  AttestationFailuresParams,
   AttestationSummary,
   AttestationTimelinePoint,
-  FailureCategoryCount,
   AttestationIncident,
+  PaginatedResponse,
   StoredAttestationRecord,
 } from '@/types';
 
@@ -31,9 +33,15 @@ export const attestationsApi = {
     });
   },
 
-  failures(timeRange?: string) {
-    return apiClient.get<FailureCategoryCount[]>('/attestations/failures', {
-      params: { range: timeRange },
+  /**
+   * FR-025/FR-112: the failure categorization list, one page at a time.
+   * `result` composes with the FR-110 KPI-card filter; the backend
+   * scopes items so the page beyond the last page is empty but still
+   * reports correct totals.
+   */
+  failures(timeRange?: string, params?: AttestationFailuresParams) {
+    return apiClient.get<PaginatedResponse<AttestationFailure>>('/attestations/failures', {
+      params: { range: timeRange, ...params },
     });
   },
 
