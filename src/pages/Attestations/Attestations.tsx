@@ -8,7 +8,13 @@ import { KpiCard } from '@/components/common/KpiCard';
 import { ListPagination } from '@/components/common/ListPagination';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { attestationsApi } from '@/api/attestations';
-import { useFormatTimestamp } from '@/store/visualizationStore';
+import {
+  useFormatTimestamp,
+  useVisualizationStore,
+  FAILURE_PAGE_SIZE_OPTIONS,
+  DEFAULT_FAILURE_PAGE_SIZE,
+  isFailurePageSizeOption,
+} from '@/store/visualizationStore';
 import { humanizeLabel } from '@/utils/humanize';
 import { ATTESTATION_COLORS } from '@/constants/colors';
 import type { AttestationResultFilter } from '@/types';
@@ -33,18 +39,19 @@ const SHOW_ALL_BUTTON_STYLE: React.CSSProperties = {
   cursor: 'pointer',
 };
 
-/** FR-111 supported entries-per-page options; the backend caps at 100. */
-const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
-const DEFAULT_FAILURE_PAGE_SIZE = 25;
-
 function normalizePage(raw: string | null): number {
   const parsed = Number(raw);
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
 }
 
-function normalizePageSize(raw: string | null): number {
+/**
+ * FR-111 precedence: an explicit page_size URL parameter wins, then the
+ * persisted preference, then the compact 5-entry default.
+ */
+function normalizePageSize(raw: string | null, persisted: number): number {
   const parsed = Number(raw);
-  return (PAGE_SIZE_OPTIONS as readonly number[]).includes(parsed) ? parsed : DEFAULT_FAILURE_PAGE_SIZE;
+  if (isFailurePageSizeOption(parsed)) return parsed;
+  return isFailurePageSizeOption(persisted) ? persisted : DEFAULT_FAILURE_PAGE_SIZE;
 }
 
 function normalizeResultFilter(raw: string | null): AttestationResultFilter | null {
@@ -57,13 +64,16 @@ export function Attestations() {
   const [searchParams, setSearchParams] = useSearchParams();
   const resultFilter = normalizeResultFilter(searchParams.get('result'));
   const page = normalizePage(searchParams.get('page'));
-  const pageSize = normalizePageSize(searchParams.get('page_size'));
+  const setFailureListPageSize = useVisualizationStore((s) => s.setFailureListPageSize);
+  const persistedPageSize = useVisualizationStore((s) => s.failureListPageSize);
+  const pageSize = normalizePageSize(searchParams.get('page_size'), persistedPageSize);
   const fmtTs = useFormatTimestamp();
 
   // FR-110/FR-111/FR-114: the URL is the single source of truth for the
   // result filter and the unified Failures list pagination, so the KPI
   // cards are mutually exclusive toggles and deep links/reloads restore
-  // the exact view.
+  // the exact view. The page size falls back to the persisted
+  // preference (FR-111) and then to the 5-entry default.
   const goToPage = useCallback((nextPage: number) => {
     setSearchParams((previous) => {
       const params = new URLSearchParams(previous);
@@ -74,6 +84,8 @@ export function Attestations() {
   }, [setSearchParams]);
 
   const changePageSize = useCallback((nextPageSize: number) => {
+    // FR-111 SHOULD: the selection persists across visits to the view.
+    setFailureListPageSize(nextPageSize);
     setSearchParams((previous) => {
       const params = new URLSearchParams(previous);
       if (nextPageSize === DEFAULT_FAILURE_PAGE_SIZE) params.delete('page_size');
@@ -81,7 +93,7 @@ export function Attestations() {
       params.delete('page');
       return params;
     });
-  }, [setSearchParams]);
+  }, [setFailureListPageSize, setSearchParams]);
 
   const toggleResultFilter = useCallback((filter: AttestationResultFilter) => {
     setSearchParams((previous) => {
@@ -211,7 +223,7 @@ export function Attestations() {
               onChange={(e) => changePageSize(Number(e.target.value))}
               style={SELECT_STYLE}
             >
-              {PAGE_SIZE_OPTIONS.map((size) => (
+              {FAILURE_PAGE_SIZE_OPTIONS.map((size) => (
                 <option key={size} value={size}>{size} / page</option>
               ))}
             </select>
