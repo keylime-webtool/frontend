@@ -34,39 +34,6 @@ export interface AttestationSummary {
   success_rate: number;
 }
 
-/**
- * FR-025 failure types as serialized by the backend
- * (`#[serde(rename_all = "SCREAMING_SNAKE_CASE")]` on the Rust enum).
- */
-export type StoredFailureType =
-  | 'QUOTE_INVALID'
-  | 'POLICY_VIOLATION'
-  | 'EVIDENCE_CHAIN_BROKEN'
-  | 'BOOT_VIOLATION'
-  | 'TIMEOUT'
-  | 'PCR_MISMATCH'
-  | 'CLOCK_SKEW'
-  | 'UNKNOWN';
-
-/**
- * FR-024/FR-087: an attestation record stored by the backend's
- * observation loop (`attestation_results` table). `GET /api/attestations`
- * returns the unsuccessful records within the requested range — both
- * genuine failures and timeouts, differentiated by `failure_type`
- * (mirroring `query_counts`: failed = success=0 AND failure_type !=
- * 'TIMEOUT'; timed_out = failure_type = 'TIMEOUT').
- */
-export interface StoredAttestationRecord {
-  id: string;
-  agent_id: string;
-  timestamp: string;
-  success: boolean;
-  failure_type?: StoredFailureType | null;
-  failure_reason?: string | null;
-  latency_ms: number;
-  verifier_id: string;
-}
-
 export interface AttestationTimelinePoint {
   hour: string;
   successful: number;
@@ -98,8 +65,9 @@ export interface AttestationFailuresParams {
 }
 
 /**
- * FR-025/FR-112: one failure event as returned by
- * GET /api/attestations/failures (the items of PaginatedResponse).
+ * FR-114: one failure event of the unified Failures list as returned
+ * by GET /api/attestations/failures (the items of PaginatedResponse),
+ * ordered newest-first by the backend. Categories follow FR-025.
  */
 export interface AttestationFailure {
   agent_id: string;
