@@ -1,6 +1,6 @@
 export type { Severity } from './severity';
 export type { Agent, AgentState, AgentListParams, AgentPcrValues, ImaLogEntry, BootLogEntry, ImaLogResponse, BootLogResponse } from './agent';
-export type { Attestation, AttestationSummary, AttestationTimelinePoint, FailureCategoryCount, AttestationIncident, FailureType, StoredAttestationRecord, StoredFailureType, AttestationFailure, AttestationFailuresParams, AttestationResultFilter } from './attestation';
+export type { Attestation, AttestationSummary, AttestationTimelinePoint, FailureCategoryCount, AttestationIncident, FailureType, AttestationFailure, AttestationFailuresParams, AttestationResultFilter } from './attestation';
 export type {
   Policy,
   ApprovalStatus,

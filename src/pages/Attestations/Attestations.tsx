@@ -11,17 +11,7 @@ import { attestationsApi } from '@/api/attestations';
 import { useFormatTimestamp } from '@/store/visualizationStore';
 import { humanizeLabel } from '@/utils/humanize';
 import { ATTESTATION_COLORS } from '@/constants/colors';
-import type { AttestationFailure, AttestationResultFilter, PaginatedResponse, StoredAttestationRecord } from '@/types';
-
-const RECORD_ITEM_STYLE: React.CSSProperties = {
-  display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'center',
-  gap: '12px',
-  padding: '8px 0',
-  borderBottom: '1px solid var(--color-border)',
-  flexWrap: 'wrap',
-};
+import type { AttestationResultFilter } from '@/types';
 
 const SELECT_STYLE: React.CSSProperties = {
   padding: '8px 12px',
@@ -30,6 +20,17 @@ const SELECT_STYLE: React.CSSProperties = {
   fontSize: '14px',
   color: 'var(--color-text)',
   background: 'var(--color-surface)',
+};
+
+const SHOW_ALL_BUTTON_STYLE: React.CSSProperties = {
+  padding: '8px 16px',
+  fontSize: '14px',
+  fontWeight: 500,
+  border: '1px solid var(--color-border)',
+  borderRadius: 'var(--radius-sm)',
+  background: 'var(--color-surface)',
+  color: 'var(--color-text)',
+  cursor: 'pointer',
 };
 
 /** FR-111 supported entries-per-page options; the backend caps at 100. */
@@ -51,29 +52,6 @@ function normalizeResultFilter(raw: string | null): AttestationResultFilter | nu
   return null;
 }
 
-/**
- * Drill-down filter semantics mirroring the backend's `query_counts`:
- * failed = success=0 AND failure_type != 'TIMEOUT' (NULL included);
- * timed_out = failure_type = 'TIMEOUT'. The "Failed" and "Timed-Out"
- * KPI cards toggle one of these via ?result= (FR-110), and the same
- * cards on the Dashboard deep-link here with the filter pre-applied.
- */
-function failureTypeMatchesResult(failureType: string | null | undefined, result: string | null): boolean {
-  const normalized = failureType?.trim().toUpperCase() ?? null;
-  if (result === 'failed') return normalized !== 'TIMEOUT';
-  if (result === 'timed_out') return normalized === 'TIMEOUT';
-  return true;
-}
-
-function matchesResultFilter(record: StoredAttestationRecord, result: string | null): boolean {
-  return failureTypeMatchesResult(record.failure_type, result);
-}
-
-/** FR-112 wrapper detection: pre-FR-112 backends still return a plain array. */
-function isPaginatedFailures(data: unknown): data is PaginatedResponse<AttestationFailure> {
-  return data != null && typeof data === 'object' && 'items' in data;
-}
-
 export function Attestations() {
   const { timeRange } = useOutletContext<{ timeRange: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -82,9 +60,10 @@ export function Attestations() {
   const pageSize = normalizePageSize(searchParams.get('page_size'));
   const fmtTs = useFormatTimestamp();
 
-  // FR-110/FR-111: the URL is the single source of truth for the result
-  // filter and the failure-list pagination, so the KPI cards are mutually
-  // exclusive toggles and deep links/reloads restore the exact view.
+  // FR-110/FR-111/FR-114: the URL is the single source of truth for the
+  // result filter and the unified Failures list pagination, so the KPI
+  // cards are mutually exclusive toggles and deep links/reloads restore
+  // the exact view.
   const goToPage = useCallback((nextPage: number) => {
     setSearchParams((previous) => {
       const params = new URLSearchParams(previous);
@@ -114,14 +93,26 @@ export function Attestations() {
     });
   }, [setSearchParams, resultFilter]);
 
+  // FR-113: clear the filter and reset the unified Failures list to
+  // page 1, preserving the selected entries-per-page size.
+  const clearResultFilter = useCallback(() => {
+    setSearchParams((previous) => {
+      const params = new URLSearchParams(previous);
+      params.delete('result');
+      params.delete('page');
+      return params;
+    });
+  }, [setSearchParams]);
+
   const { data: summary } = useQuery({
     queryKey: ['attestations', 'summary', timeRange],
     queryFn: () => attestationsApi.summary(timeRange),
     select: (res) => res.data,
   });
 
-  // FR-111: server-side pagination — only the current page is fetched;
-  // the result filter composes with the FR-110 toggle via `result`.
+  // FR-114: the unified Failures list is the view's only failure data
+  // source — one page at a time from the paginated failure list API
+  // (FR-112), composed with the FR-110 result filter via `result`.
   const {
     data: failurePage,
     isLoading: failuresLoading,
@@ -136,48 +127,17 @@ export function Attestations() {
     select: (res) => res.data,
   });
 
-  const failurePageMeta = isPaginatedFailures(failurePage) ? failurePage : null;
-
-  // Pre-FR-112 backend: GET /attestations/failures still returns every
-  // failure as a plain array. Degrade to one client-filtered page
-  // without pagination controls instead of crashing; the FR-112
-  // wrapper takes over once the backend lands.
-  const failureItems = useMemo(() => {
-    if (failurePageMeta) return failurePageMeta.items;
-    if (Array.isArray(failurePage)) {
-      return (failurePage as AttestationFailure[]).filter((event) =>
-        failureTypeMatchesResult(event.failure_type, resultFilter));
-    }
-    return [];
-  }, [failurePageMeta, failurePage, resultFilter]);
+  const failureItems = failurePage?.items ?? [];
 
   // FR-111: a deep link can request a page past the end after the data
   // shrank; the backend still reports the correct totals, so jump to
   // the last valid page instead of leaving a blank list.
   useEffect(() => {
-    if (!failurePageMeta || failurePageMeta.total_items === 0) return;
-    if (failurePageMeta.page > failurePageMeta.total_pages) {
-      goToPage(Math.max(1, failurePageMeta.total_pages));
+    if (!failurePage || failurePage.total_items === 0) return;
+    if (failurePage.page > failurePage.total_pages) {
+      goToPage(Math.max(1, failurePage.total_pages));
     }
-  }, [failurePageMeta, goToPage]);
-
-  const { data: failedRecords } = useQuery({
-    queryKey: ['attestations', 'records', timeRange],
-    queryFn: () => attestationsApi.list(timeRange),
-    select: (res) => res.data,
-  });
-
-  const filteredRecords = useMemo(() => {
-    const records = Array.isArray(failedRecords) ? failedRecords : [];
-    return records.filter((record) => matchesResultFilter(record, resultFilter));
-  }, [failedRecords, resultFilter]);
-
-  const recordsTitle = resultFilter === 'timed_out'
-    ? 'Timed-Out Attestation Records'
-    : 'Failed Attestation Records';
-  const recordsEmptyText = resultFilter === 'timed_out'
-    ? 'No timed-out attestations recorded in this range'
-    : 'No failed attestations recorded in this range';
+  }, [failurePage, goToPage]);
 
   const { data: attestationTimeline } = useQuery({
     queryKey: ['attestations', 'timeline', timeRange],
@@ -233,10 +193,18 @@ export function Attestations() {
         />
       </div>
 
+      {resultFilter && (
+        <div style={{ display: 'flex', marginBottom: '16px' }}>
+          <button type="button" onClick={clearResultFilter} style={SHOW_ALL_BUTTON_STYLE}>
+            Show All
+          </button>
+        </div>
+      )}
+
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
         <div className="section">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '12px' }}>
-            <h2 className="section__title" style={{ marginBottom: 0 }}>Failure Categorization</h2>
+            <h2 className="section__title" style={{ marginBottom: 0 }}>Failures</h2>
             <select
               aria-label="Entries per page"
               value={pageSize}
@@ -269,16 +237,21 @@ export function Attestations() {
                       <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>{f.detail ?? ''}</div>
                       <Link to={`/agents/${f.agent_id}`} style={{ fontSize: '11px', color: 'var(--color-primary)', fontFamily: 'monospace', textDecoration: 'none' }}>{f.agent_id}</Link>
                     </div>
-                    <StatusBadge label={f.severity} />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
+                        {fmtTs(f.timestamp)}
+                      </span>
+                      <StatusBadge label={f.severity} />
+                    </div>
                   </li>
                 ))}
               </ul>
-              {failurePageMeta && (
+              {failurePage && (
                 <ListPagination
-                  page={failurePageMeta.page}
-                  pageSize={failurePageMeta.page_size}
-                  totalItems={failurePageMeta.total_items}
-                  totalPages={failurePageMeta.total_pages}
+                  page={failurePage.page}
+                  pageSize={failurePage.page_size}
+                  totalItems={failurePage.total_items}
+                  totalPages={failurePage.total_pages}
                   onPageChange={goToPage}
                   itemLabel="failures"
                 />
@@ -287,9 +260,7 @@ export function Attestations() {
           ) : (
             <div className="placeholder">
               <div className="placeholder__icon">&#x1F4CA;</div>
-              <div className="placeholder__text">
-                {resultFilter === 'timed_out' ? 'No timed-out failures recorded' : 'No failures recorded'}
-              </div>
+              <div className="placeholder__text">No failures for the selected period</div>
             </div>
           )}
         </div>
@@ -328,43 +299,6 @@ export function Attestations() {
             </div>
           )}
         </div>
-      </div>
-
-      <div className="section">
-        <h2 className="section__title">{recordsTitle}</h2>
-        {filteredRecords.length > 0 ? (
-          <ul style={{ listStyle: 'none', padding: 0 }}>
-            {filteredRecords.map((record) => (
-              <li key={record.id} style={RECORD_ITEM_STYLE}>
-                <div>
-                  <Link
-                    to={`/agents/${record.agent_id}`}
-                    style={{ fontSize: '12px', color: 'var(--color-primary)', fontFamily: 'monospace', textDecoration: 'none' }}
-                  >
-                    {record.agent_id}
-                  </Link>
-                  <div style={{ fontWeight: 500 }}>
-                    {humanizeLabel((record.failure_type ?? 'unknown').toLowerCase())}
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
-                    {record.failure_reason ?? ''}
-                  </div>
-                </div>
-                <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>
-                  {fmtTs(record.timestamp)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="placeholder">
-            <div className="placeholder__icon">&#x26A0;</div>
-            <div className="placeholder__text">{recordsEmptyText}</div>
-            <div className="placeholder__subtext">
-              Attestation results are recorded by the backend observation loop.
-            </div>
-          </div>
-        )}
       </div>
 
       <div className="section">
