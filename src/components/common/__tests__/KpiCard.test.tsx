@@ -58,4 +58,25 @@ describe('KpiCard', () => {
     fireEvent.keyDown(btn, { key: ' ' });
     expect(onClick).toHaveBeenCalledOnce();
   });
+
+  it('marks an active toggle card as pressed and selected (FR-110)', () => {
+    wrap(<KpiCard title="Failed" value={3} onClick={() => {}} active={true} />);
+    const btn = screen.getByRole('button');
+    expect(btn).toHaveAttribute('aria-pressed', 'true');
+    expect(btn).toHaveClass('kpi-card--active');
+    expect(btn).toHaveClass('kpi-card--interactive');
+  });
+
+  it('marks an inactive toggle card as not pressed (FR-110)', () => {
+    wrap(<KpiCard title="Failed" value={3} onClick={() => {}} active={false} />);
+    const btn = screen.getByRole('button');
+    expect(btn).toHaveAttribute('aria-pressed', 'false');
+    expect(btn).not.toHaveClass('kpi-card--active');
+    expect(btn).toHaveClass('kpi-card--interactive');
+  });
+
+  it('omits aria-pressed when active is not provided', () => {
+    wrap(<KpiCard title="Failed" value={3} onClick={() => {}} />);
+    expect(screen.getByRole('button')).not.toHaveAttribute('aria-pressed');
+  });
 });

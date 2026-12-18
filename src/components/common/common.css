@@ -32,6 +32,12 @@ a.kpi-card {
   outline-offset: 2px;
 }
 
+/* FR-110: selected state of a filter-toggle card */
+.kpi-card--active {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 1px var(--color-primary), var(--shadow-md, 0 2px 8px rgba(0,0,0,0.12));
+}
+
 .kpi-card__header {
   display: flex;
   justify-content: space-between;

@@ -34,8 +34,16 @@ const RECORD_ITEM_STYLE: React.CSSProperties = {
  * Drill-down filter semantics mirroring the backend's `query_counts`:
  * failed = success=0 AND failure_type != 'TIMEOUT' (NULL included);
  * timed_out = failure_type = 'TIMEOUT'. The "Failed" and "Timed-Out"
- * KPI cards on the Dashboard pre-apply one of these via ?result=.
+ * KPI cards toggle one of these via ?result= (FR-110), and the same
+ * cards on the Dashboard deep-link here with the filter pre-applied.
  */
+type AttestationResultFilter = 'failed' | 'timed_out';
+
+function normalizeResultFilter(raw: string | null): AttestationResultFilter | null {
+  if (raw === 'failed' || raw === 'timed_out') return raw;
+  return null;
+}
+
 function failureTypeMatchesResult(failureType: string | null | undefined, result: string | null): boolean {
   const normalized = failureType?.trim().toUpperCase() ?? null;
   if (result === 'failed') return normalized !== 'TIMEOUT';
@@ -49,9 +57,22 @@ function matchesResultFilter(record: StoredAttestationRecord, result: string | n
 
 export function Attestations() {
   const { timeRange } = useOutletContext<{ timeRange: string }>();
-  const [searchParams] = useSearchParams();
-  const resultFilter = searchParams.get('result');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const resultFilter = normalizeResultFilter(searchParams.get('result'));
   const fmtTs = useFormatTimestamp();
+
+  // FR-110: the URL is the single source of truth for the result filter,
+  // so the "Failed"/"Timed Out" KPI cards are mutually exclusive toggles
+  // and deep links/reloads preserve the active filter for free.
+  const toggleResultFilter = (filter: AttestationResultFilter) => {
+    const next = resultFilter === filter ? null : filter;
+    setSearchParams((previous) => {
+      const params = new URLSearchParams(previous);
+      if (next) params.set('result', next);
+      else params.delete('result');
+      return params;
+    });
+  };
 
   const { data: summary } = useQuery({
     queryKey: ['attestations', 'summary', timeRange],
@@ -124,11 +145,15 @@ export function Attestations() {
           title="Failed"
           value={summary?.total_failed ?? '--'}
           variant="danger"
+          active={resultFilter === 'failed'}
+          onClick={() => toggleResultFilter('failed')}
         />
         <KpiCard
           title="Timed Out"
           value={summary?.total_timed_out ?? '--'}
           variant="warning"
+          active={resultFilter === 'timed_out'}
+          onClick={() => toggleResultFilter('timed_out')}
         />
         <KpiCard
           title="Avg Latency"
@@ -183,9 +208,11 @@ export function Attestations() {
                     color: 'var(--color-text)',
                   }}
                 />
-                <Bar dataKey="successful" name="Successful" fill={ATTESTATION_COLORS.successful} stackId="a" />
-                <Bar dataKey="failed" name="Failed" fill={ATTESTATION_COLORS.failed} stackId="a" />
-                <Bar dataKey="timed_out" name="Timed Out" fill={ATTESTATION_COLORS.timed_out} stackId="a" />
+                {/* FR-110: a result filter keeps only the matching series
+                    (red for failed, orange for timed-out). */}
+                {!resultFilter && <Bar dataKey="successful" name="Successful" fill={ATTESTATION_COLORS.successful} stackId="a" />}
+                {resultFilter !== 'timed_out' && <Bar dataKey="failed" name="Failed" fill={ATTESTATION_COLORS.failed} stackId="a" />}
+                {resultFilter !== 'failed' && <Bar dataKey="timed_out" name="Timed Out" fill={ATTESTATION_COLORS.timed_out} stackId="a" />}
                 <Legend />
               </BarChart>
             </ResponsiveContainer>

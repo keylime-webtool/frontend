@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, Outlet } from 'react-router';
+import { MemoryRouter, Route, Routes, Outlet, useLocation } from 'react-router';
 import { Attestations } from '../Attestations';
 
 vi.mock('@/api/attestations', () => ({
@@ -63,6 +63,12 @@ function OutletWrapper() {
   return <Outlet context={{ timeRange: '24h' }} />;
 }
 
+/** Exposes the current URL search so tests can assert ?result= mirroring. */
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location">{location.search}</div>;
+}
+
 function renderAttestations(initialEntry = '/attestations') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -71,6 +77,7 @@ function renderAttestations(initialEntry = '/attestations') {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialEntry]}>
+        <LocationProbe />
         <Routes>
           <Route element={<OutletWrapper />}>
             <Route path="/attestations" element={<Attestations />} />
@@ -233,5 +240,81 @@ describe('Attestations', () => {
   it('renders hourly volume section heading', () => {
     renderAttestations();
     expect(screen.getByText('Hourly Volume')).toBeInTheDocument();
+  });
+
+  describe('FR-110 result-filter toggle cards', () => {
+    it('clicking the Failed card applies the failed filter without navigating', async () => {
+      renderAttestations();
+      fireEvent.click(screen.getByRole('button', { name: /Failed/ }));
+      const section = await findSection('Failed Attestation Records');
+      expect(await within(section).findByRole('link', { name: 'agent-001' })).toBeInTheDocument();
+      expect(within(section).queryByRole('link', { name: 'agent-002' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('result=failed');
+    });
+
+    it('clicking the Timed Out card applies the timed-out filter', async () => {
+      renderAttestations();
+      fireEvent.click(screen.getByRole('button', { name: /Timed Out/ }));
+      const section = await findSection('Timed-Out Attestation Records');
+      expect(await within(section).findByRole('link', { name: 'agent-002' })).toBeInTheDocument();
+      expect(within(section).queryByRole('link', { name: 'agent-001' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('result=timed_out');
+    });
+
+    it('highlights only the active filter card', () => {
+      renderAttestations();
+      const failedCard = screen.getByRole('button', { name: /Failed/ });
+      const timedOutCard = screen.getByRole('button', { name: /Timed Out/ });
+      fireEvent.click(failedCard);
+      expect(failedCard).toHaveAttribute('aria-pressed', 'true');
+      expect(failedCard).toHaveClass('kpi-card--active');
+      expect(timedOutCard).toHaveAttribute('aria-pressed', 'false');
+      expect(timedOutCard).not.toHaveClass('kpi-card--active');
+    });
+
+    it('clicking the active card again clears the filter and restores all records', async () => {
+      renderAttestations();
+      const failedCard = screen.getByRole('button', { name: /Failed/ });
+      fireEvent.click(failedCard);
+      fireEvent.click(failedCard);
+      const section = await findSection('Failed Attestation Records');
+      expect(await within(section).findByRole('link', { name: 'agent-001' })).toBeInTheDocument();
+      expect(within(section).getByRole('link', { name: 'agent-002' })).toBeInTheDocument();
+      expect(failedCard).toHaveAttribute('aria-pressed', 'false');
+      expect(failedCard).not.toHaveClass('kpi-card--active');
+      expect(screen.getByTestId('location')).not.toHaveTextContent('result');
+    });
+
+    it('activating Timed Out deactivates a previously active Failed filter', async () => {
+      renderAttestations();
+      fireEvent.click(screen.getByRole('button', { name: /Failed/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Timed Out/ }));
+      const section = await findSection('Timed-Out Attestation Records');
+      expect(await within(section).findByRole('link', { name: 'agent-002' })).toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('result=timed_out');
+      expect(screen.getByTestId('location')).not.toHaveTextContent('result=failed');
+    });
+
+    it('Successful, Avg Latency, and Success Rate cards are not interactive', () => {
+      renderAttestations();
+      expect(screen.queryByRole('button', { name: /Successful/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Avg Latency/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Success Rate/ })).not.toBeInTheDocument();
+    });
+
+    it('restores the timed-out filter from the URL on load', async () => {
+      renderAttestations('/attestations?result=timed_out');
+      expect(screen.getByRole('button', { name: /Timed Out/ })).toHaveAttribute('aria-pressed', 'true');
+      const section = await findSection('Timed-Out Attestation Records');
+      expect(await within(section).findByRole('link', { name: 'agent-002' })).toBeInTheDocument();
+      expect(within(section).queryByRole('link', { name: 'agent-001' })).not.toBeInTheDocument();
+    });
+
+    it('ignores an unknown ?result= value instead of filtering', async () => {
+      renderAttestations('/attestations?result=bogus');
+      const section = await findSection('Failed Attestation Records');
+      expect(await within(section).findByRole('link', { name: 'agent-001' })).toBeInTheDocument();
+      expect(within(section).getByRole('link', { name: 'agent-002' })).toBeInTheDocument();
+    });
   });
 });

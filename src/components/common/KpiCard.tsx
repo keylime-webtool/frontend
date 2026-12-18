@@ -10,11 +10,13 @@ interface KpiCardProps {
   icon?: ReactNode;
   onClick?: () => void;
   linkTo?: string;
+  /** Opt-in filter-toggle mode (FR-110): selected state of the toggle. */
+  active?: boolean;
 }
 
-export function KpiCard({ title, value, subtitle, variant = 'default', icon, onClick, linkTo }: KpiCardProps) {
+export function KpiCard({ title, value, subtitle, variant = 'default', icon, onClick, linkTo, active }: KpiCardProps) {
   const interactive = !!(linkTo || onClick);
-  const className = `kpi-card kpi-card--${variant}${interactive ? ' kpi-card--interactive' : ''}`;
+  const className = `kpi-card kpi-card--${variant}${interactive ? ' kpi-card--interactive' : ''}${active ? ' kpi-card--active' : ''}`;
 
   const content = (
     <>
@@ -41,6 +43,7 @@ export function KpiCard({ title, value, subtitle, variant = 'default', icon, onC
       onClick={onClick}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
+      aria-pressed={onClick && active !== undefined ? active : undefined}
       onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
     >
       {content}
