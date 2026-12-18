@@ -3,6 +3,7 @@ import { render, screen, within, fireEvent, waitFor } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, Outlet, useLocation } from 'react-router';
 import { Attestations } from '../Attestations';
+import { useVisualizationStore, DEFAULT_FAILURE_PAGE_SIZE } from '@/store/visualizationStore';
 import type { AttestationFailuresParams, AttestationFailure, PaginatedResponse } from '@/types';
 
 vi.mock('@/api/attestations', () => ({
@@ -28,7 +29,7 @@ vi.mock('@/api/attestations', () => ({
           },
         ],
         page: 1,
-        page_size: 25,
+        page_size: 5,
         total_items: 1,
         total_pages: 1,
       },
@@ -81,6 +82,13 @@ async function importAttestationsApi() {
   const { attestationsApi } = await import('@/api/attestations');
   return attestationsApi;
 }
+
+// The FR-111 page-size preference lives in the visualization store and
+// persists across tests via localStorage; reset it so every test starts
+// from the 5-entry default.
+beforeEach(() => {
+  useVisualizationStore.setState({ failureListPageSize: DEFAULT_FAILURE_PAGE_SIZE });
+});
 
 describe('Attestations', () => {
   it('renders page title and subtitle', () => {
@@ -141,7 +149,7 @@ describe('Attestations', () => {
     const attestationsApi = await importAttestationsApi();
     expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
       page: 1,
-      page_size: 25,
+      page_size: 5,
       result: 'failed',
     });
   });
@@ -152,7 +160,7 @@ describe('Attestations', () => {
     const attestationsApi = await importAttestationsApi();
     expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
       page: 1,
-      page_size: 25,
+      page_size: 5,
       result: 'timed_out',
     });
   });
@@ -190,7 +198,7 @@ describe('Attestations', () => {
       await waitFor(() => {
         expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
           page: 1,
-          page_size: 25,
+          page_size: 5,
           result: 'failed',
         });
       });
@@ -204,7 +212,7 @@ describe('Attestations', () => {
       await waitFor(() => {
         expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
           page: 1,
-          page_size: 25,
+          page_size: 5,
           result: 'timed_out',
         });
       });
@@ -231,7 +239,7 @@ describe('Attestations', () => {
       await waitFor(() => {
         expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
           page: 1,
-          page_size: 25,
+          page_size: 5,
           result: 'failed',
         });
       });
@@ -239,7 +247,7 @@ describe('Attestations', () => {
       await waitFor(() => {
         expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
           page: 1,
-          page_size: 25,
+          page_size: 5,
           result: undefined,
         });
       });
@@ -256,7 +264,7 @@ describe('Attestations', () => {
       await waitFor(() => {
         expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
           page: 1,
-          page_size: 25,
+          page_size: 5,
           result: 'timed_out',
         });
       });
@@ -278,7 +286,7 @@ describe('Attestations', () => {
       const attestationsApi = await importAttestationsApi();
       expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
         page: 1,
-        page_size: 25,
+        page_size: 5,
         result: 'timed_out',
       });
     });
@@ -290,7 +298,7 @@ describe('Attestations', () => {
       const attestationsApi = await importAttestationsApi();
       expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
         page: 1,
-        page_size: 25,
+        page_size: 5,
         result: undefined,
       });
     });
@@ -334,7 +342,7 @@ describe('Attestations', () => {
 
     function paginatedFailures(
       items: AttestationFailure[],
-      { page = 1, pageSize = 25, totalItems = items.length, totalPages }: {
+      { page = 1, pageSize = 5, totalItems = items.length, totalPages }: {
         page?: number;
         pageSize?: number;
         totalItems?: number;
@@ -369,7 +377,7 @@ describe('Attestations', () => {
         params: AttestationFailuresParams = {},
       ) => {
         const page = params.page ?? 1;
-        const pageSize = params.page_size ?? 25;
+        const pageSize = params.page_size ?? 5;
         const totalPages = Math.ceil(TOTAL_FAILURES / pageSize);
         const items = page > totalPages ? [] : [failureEvent(`agent-page-${page}`)];
         return Promise.resolve({ data: paginatedFailures(items, { page, pageSize, totalItems: TOTAL_FAILURES, totalPages }) });
@@ -382,9 +390,92 @@ describe('Attestations', () => {
       const attestationsApi = await importAttestationsApi();
       expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
         page: 1,
-        page_size: 25,
+        page_size: 5,
         result: undefined,
       });
+    });
+
+    it('shows failures 1-5 with the compact footer by default', async () => {
+      renderAttestations();
+      expect(await screen.findByText('Showing 1-5 of 500 failures | Page 1 of 100')).toBeInTheDocument();
+    });
+
+    it('offers exactly 5, 10, 25, 50, and 100 entries per page, defaulting to 5', async () => {
+      renderAttestations();
+      await screen.findByText('agent-page-1');
+      const selector = screen.getByLabelText('Entries per page');
+      expect(selector).toHaveValue('5');
+      const values = within(selector).getAllByRole('option').map((option) => option.getAttribute('value'));
+      expect(values).toEqual(['5', '10', '25', '50', '100']);
+    });
+
+    it('selecting 5 requests page_size=5 and re-renders the first page', async () => {
+      renderAttestations('/attestations?page=2&page_size=25');
+      await screen.findByText('agent-page-2');
+      fireEvent.change(screen.getByLabelText('Entries per page'), { target: { value: '5' } });
+      const attestationsApi = await importAttestationsApi();
+      await waitFor(() => {
+        expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
+          page: 1,
+          page_size: 5,
+          result: undefined,
+        });
+      });
+      expect(await screen.findByText('Showing 1-5 of 500 failures | Page 1 of 100')).toBeInTheDocument();
+      // The default page size is the canonical (omitted) URL form.
+      expect(screen.getByTestId('location')).not.toHaveTextContent('page_size');
+    });
+
+    it('changing the FR-110 result filter resets to page 1 and keeps the selected page size', async () => {
+      renderAttestations('/attestations?page=3&page_size=50');
+      await screen.findByText('agent-page-3');
+      fireEvent.click(screen.getByRole('button', { name: /Timed Out/ }));
+      const attestationsApi = await importAttestationsApi();
+      await waitFor(() => {
+        expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
+          page: 1,
+          page_size: 50,
+          result: 'timed_out',
+        });
+      });
+    });
+
+    it('persists the selected page size across visits to the view (FR-111)', async () => {
+      const firstVisit = renderAttestations();
+      await screen.findByText('agent-page-1');
+      fireEvent.change(screen.getByLabelText('Entries per page'), { target: { value: '50' } });
+      const attestationsApi = await importAttestationsApi();
+      await waitFor(() => {
+        expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
+          page: 1,
+          page_size: 50,
+          result: undefined,
+        });
+      });
+      firstVisit.unmount();
+      renderAttestations();
+      await waitFor(() => {
+        expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
+          page: 1,
+          page_size: 50,
+          result: undefined,
+        });
+      });
+      expect(screen.getByLabelText('Entries per page')).toHaveValue('50');
+    });
+
+    it('a page_size URL parameter takes precedence over the persisted preference', async () => {
+      useVisualizationStore.setState({ failureListPageSize: 50 });
+      renderAttestations('/attestations?page_size=10');
+      const attestationsApi = await importAttestationsApi();
+      await waitFor(() => {
+        expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
+          page: 1,
+          page_size: 10,
+          result: undefined,
+        });
+      });
+      expect(screen.getByLabelText('Entries per page')).toHaveValue('10');
     });
 
     it('fetches the requested page through the Next/Previous controls', async () => {
@@ -396,7 +487,7 @@ describe('Attestations', () => {
       const attestationsApi = await importAttestationsApi();
       expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', {
         page: 2,
-        page_size: 25,
+        page_size: 5,
         result: undefined,
       });
       fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
@@ -443,7 +534,7 @@ describe('Attestations', () => {
       const attestationsApi = await importAttestationsApi();
       expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
         page: 1,
-        page_size: 25,
+        page_size: 5,
         result: 'timed_out',
       });
     });
@@ -486,7 +577,7 @@ describe('Attestations', () => {
       expect(screen.getByTestId('location')).toHaveTextContent('page=5');
       expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
         page: 5,
-        page_size: 25,
+        page_size: 5,
         result: undefined,
       });
     });

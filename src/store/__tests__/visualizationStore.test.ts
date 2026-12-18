@@ -10,6 +10,7 @@ beforeEach(() => {
     defaultTimeRange: '24h',
     showChartLabels: true,
     tablePageSize: 25,
+    failureListPageSize: 5,
     timezone: 'UTC',
     timezoneAutoDetect: true,
     dateFormat: 'DD-MM-YYYY',
@@ -52,6 +53,13 @@ describe('visualizationStore', () => {
     it('setTablePageSize persists', () => {
       useVisualizationStore.getState().setTablePageSize(50);
       expect(useVisualizationStore.getState().tablePageSize).toBe(50);
+    });
+
+    it('setFailureListPageSize persists the FR-111 selection', () => {
+      useVisualizationStore.getState().setFailureListPageSize(10);
+      expect(useVisualizationStore.getState().failureListPageSize).toBe(10);
+      const stored = JSON.parse(localStorage.getItem('visualization-settings')!);
+      expect(stored.failureListPageSize).toBe(10);
     });
 
     it('setTimezone persists', () => {

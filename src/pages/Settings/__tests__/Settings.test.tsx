@@ -54,6 +54,7 @@ beforeEach(() => {
     defaultTimeRange: '24h',
     showChartLabels: true,
     tablePageSize: 25,
+    failureListPageSize: 5,
     timezone: 'UTC',
     timezoneAutoDetect: true,
     dateFormat: 'DD-MM-YYYY',
