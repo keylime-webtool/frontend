@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -42,6 +43,30 @@ vi.mock('@/api/attestations', () => ({
     }),
   },
 }));
+
+// Recharts' ResponsiveContainer measures 0x0 in jsdom and renders no
+// chart children, so stub it to expose each Bar series by its dataKey
+// (FR-110/FR-113 hourly-volume series assertions).
+vi.mock('recharts', async () => {
+  const React = await import('react');
+  function ChartContainer({ children }: { children?: ReactNode }) {
+    return React.createElement('div', null, children);
+  }
+  function BarStub({ dataKey, name }: { dataKey?: string; name?: string }) {
+    return React.createElement('div', { 'data-testid': `chart-series-${dataKey}` }, name);
+  }
+  const renderNothing = () => null;
+  return {
+    BarChart: ChartContainer,
+    Bar: BarStub,
+    XAxis: renderNothing,
+    YAxis: renderNothing,
+    CartesianGrid: renderNothing,
+    Tooltip: renderNothing,
+    Legend: renderNothing,
+    ResponsiveContainer: ChartContainer,
+  };
+});
 
 function OutletWrapper() {
   return <Outlet context={{ timeRange: '24h' }} />;
@@ -313,12 +338,23 @@ describe('Attestations', () => {
 
     it('is displayed for a deep-linked filter', () => {
       renderAttestations('/attestations?result=failed');
-      expect(screen.getByRole('button', { name: 'Show All' })).toBeInTheDocument();
+      const showAll = screen.getByRole('button', { name: 'Show All' });
+      expect(showAll).toBeInTheDocument();
+      // FR-113: top right of the page header, outside the KPI grid so
+      // the card row alignment is unaffected by the button.
+      expect(showAll.closest('.page-header')).not.toBeNull();
+      expect(showAll.closest('.kpi-grid')).toBeNull();
     });
 
     it('clears the filter, resets to page 1, and preserves the page size', async () => {
       renderAttestations('/attestations?result=failed&page=3&page_size=50');
       await findSection('Failures');
+      // FR-113 scenario 1: with the failed filter active the hourly
+      // chart shows only the failed series.
+      const hourly = await findSection('Hourly Volume');
+      expect(await within(hourly).findByTestId('chart-series-failed')).toBeInTheDocument();
+      expect(within(hourly).queryByTestId('chart-series-successful')).not.toBeInTheDocument();
+      expect(within(hourly).queryByTestId('chart-series-timed_out')).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Show All' }));
       const attestationsApi = await importAttestationsApi();
       await waitFor(() => {
@@ -334,6 +370,57 @@ describe('Attestations', () => {
       expect(screen.queryByRole('button', { name: 'Show All' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Failed/ })).toHaveAttribute('aria-pressed', 'false');
       expect(screen.getByRole('button', { name: /Timed Out/ })).toHaveAttribute('aria-pressed', 'false');
+      // FR-113 scenario 1: clearing restores all three chart series.
+      const hourlyAfterClear = await findSection('Hourly Volume');
+      expect(await within(hourlyAfterClear).findByTestId('chart-series-successful')).toBeInTheDocument();
+      expect(within(hourlyAfterClear).getByTestId('chart-series-failed')).toBeInTheDocument();
+      expect(within(hourlyAfterClear).getByTestId('chart-series-timed_out')).toBeInTheDocument();
+    });
+
+    it('clears the timed-out filter and restores all attestation results', async () => {
+      renderAttestations('/attestations?result=timed_out');
+      const hourly = await findSection('Hourly Volume');
+      expect(await within(hourly).findByTestId('chart-series-timed_out')).toBeInTheDocument();
+      expect(within(hourly).queryByTestId('chart-series-successful')).not.toBeInTheDocument();
+      expect(within(hourly).queryByTestId('chart-series-failed')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Timed Out/ })).toHaveAttribute('aria-pressed', 'true');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show All' }));
+      const attestationsApi = await importAttestationsApi();
+      await waitFor(() => {
+        expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
+          page: 1,
+          page_size: 5,
+          result: undefined,
+        });
+      });
+      expect(screen.getByTestId('location')).not.toHaveTextContent('result');
+      expect(screen.queryByRole('button', { name: 'Show All' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Failed/ })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: /Timed Out/ })).toHaveAttribute('aria-pressed', 'false');
+      // FR-113 scenario 2: the chart again shows every result series.
+      const hourlyAfterClear = await findSection('Hourly Volume');
+      expect(await within(hourlyAfterClear).findByTestId('chart-series-successful')).toBeInTheDocument();
+      expect(within(hourlyAfterClear).getByTestId('chart-series-failed')).toBeInTheDocument();
+      expect(within(hourlyAfterClear).getByTestId('chart-series-timed_out')).toBeInTheDocument();
+    });
+
+    it('still clears via the active card re-click and hides the button', async () => {
+      renderAttestations('/attestations?result=failed');
+      expect(screen.getByRole('button', { name: 'Show All' })).toBeInTheDocument();
+      const failedCard = screen.getByRole('button', { name: /Failed/ });
+      fireEvent.click(failedCard);
+      const attestationsApi = await importAttestationsApi();
+      await waitFor(() => {
+        expect(vi.mocked(attestationsApi.failures)).toHaveBeenLastCalledWith('24h', {
+          page: 1,
+          page_size: 5,
+          result: undefined,
+        });
+      });
+      expect(failedCard).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByTestId('location')).not.toHaveTextContent('result');
+      expect(screen.queryByRole('button', { name: 'Show All' })).not.toBeInTheDocument();
     });
   });
 

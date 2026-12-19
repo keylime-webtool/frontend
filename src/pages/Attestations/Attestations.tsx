@@ -169,9 +169,22 @@ export function Attestations() {
 
   return (
     <div>
-      <div className="page-header">
-        <h1 className="page-header__title">Attestation Analytics</h1>
-        <p className="page-header__subtitle">Analyze attestation patterns, failures, and root causes</p>
+      <div
+        className="page-header"
+        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}
+      >
+        <div>
+          <h1 className="page-header__title">Attestation Analytics</h1>
+          <p className="page-header__subtitle">Analyze attestation patterns, failures, and root causes</p>
+        </div>
+        {/* FR-113: explicit reset at the top right, shown only while a
+            result filter is active; kept out of the KPI grid so the
+            card row alignment is unaffected. */}
+        {resultFilter && (
+          <button type="button" onClick={clearResultFilter} style={SHOW_ALL_BUTTON_STYLE}>
+            Show All
+          </button>
+        )}
       </div>
 
       <div className="kpi-grid">
@@ -204,14 +217,6 @@ export function Attestations() {
           variant="success"
         />
       </div>
-
-      {resultFilter && (
-        <div style={{ display: 'flex', marginBottom: '16px' }}>
-          <button type="button" onClick={clearResultFilter} style={SHOW_ALL_BUTTON_STYLE}>
-            Show All
-          </button>
-        </div>
-      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
         <div className="section">
