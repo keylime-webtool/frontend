@@ -424,6 +424,51 @@ describe('Attestations', () => {
     });
   });
 
+  describe('FR-024 hourly volume chart centering', () => {
+    /** Panel located via its heading; the centering wrapper is the
+     * title's next sibling so no test ids are needed for layout. */
+    async function findHourlyPanelAndWrapper() {
+      const panel = await findSection('Hourly Volume');
+      const title = within(panel).getByText('Hourly Volume');
+      const wrapper = title.nextElementSibling as HTMLElement;
+      return { panel, title, wrapper };
+    }
+
+    function expectCenteringLayout(panel: HTMLElement, wrapper: HTMLElement) {
+      expect(panel.style.display).toBe('flex');
+      expect(panel.style.flexDirection).toBe('column');
+      expect(wrapper.style.display).toBe('flex');
+      expect(wrapper.style.flexDirection).toBe('column');
+      expect(wrapper.style.justifyContent).toBe('center');
+      // flex: 1 may be exposed as the shorthand or its flex-grow part.
+      expect(wrapper.style.flexGrow || wrapper.style.flex).toBe('1');
+      expect(wrapper.style.minHeight).toMatch(/^0(px)?$/);
+    }
+
+    it('centers the chart vertically below the top-anchored title', async () => {
+      renderAttestations();
+      const { panel, title, wrapper } = await findHourlyPanelAndWrapper();
+      expect(await within(panel).findByTestId('chart-series-successful')).toBeInTheDocument();
+      expectCenteringLayout(panel, wrapper);
+      expect(wrapper.contains(title)).toBe(false);
+      expect(within(wrapper).getByTestId('chart-series-successful')).toBeInTheDocument();
+      expect(within(wrapper).getByTestId('chart-series-failed')).toBeInTheDocument();
+      expect(within(wrapper).getByTestId('chart-series-timed_out')).toBeInTheDocument();
+    });
+
+    it('centers the empty-state placeholder in a taller panel', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.timeline).mockResolvedValueOnce({ data: [] } as never);
+      renderAttestations();
+      const { panel, title, wrapper } = await findHourlyPanelAndWrapper();
+      const placeholderText = await within(panel).findByText('Attestation volume bar chart');
+      expectCenteringLayout(panel, wrapper);
+      expect(wrapper.contains(title)).toBe(false);
+      expect(wrapper.contains(placeholderText)).toBe(true);
+      expect(within(wrapper).getByText(/Hourly attestation counts with pass\/fail stacking/)).toBeInTheDocument();
+    });
+  });
+
   describe('FR-111 paginated unified Failures list', () => {
     const TOTAL_FAILURES = 500;
 

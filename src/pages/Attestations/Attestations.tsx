@@ -39,6 +39,21 @@ const SHOW_ALL_BUTTON_STYLE: React.CSSProperties = {
   cursor: 'pointer',
 };
 
+// FR-024: the Hourly Volume panel fills the stretched row height as a
+// flex column so its chart wrapper can center the chart vertically.
+const HOURLY_VOLUME_PANEL_STYLE: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+};
+
+const HOURLY_VOLUME_CHART_WRAPPER_STYLE: React.CSSProperties = {
+  flex: 1,
+  display: 'flex',
+  flexDirection: 'column',
+  justifyContent: 'center',
+  minHeight: 0,
+};
+
 function normalizePage(raw: string | null): number {
   const parsed = Number(raw);
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
@@ -282,39 +297,43 @@ export function Attestations() {
           )}
         </div>
 
-        <div className="section">
+        <div className="section" style={HOURLY_VOLUME_PANEL_STYLE}>
           <h2 className="section__title">Hourly Volume</h2>
-          {timelineData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={timelineData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-                <XAxis dataKey="label" fontSize={11} tick={{ fill: 'var(--color-text-secondary)' }} />
-                <YAxis fontSize={11} tick={{ fill: 'var(--color-text-secondary)' }} />
-                <Tooltip
-                  contentStyle={{
-                    background: 'var(--color-surface)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: 'var(--radius-sm)',
-                    color: 'var(--color-text)',
-                  }}
-                />
-                {/* FR-110: a result filter keeps only the matching series
-                    (red for failed, orange for timed-out). */}
-                {!resultFilter && <Bar dataKey="successful" name="Successful" fill={ATTESTATION_COLORS.successful} stackId="a" />}
-                {resultFilter !== 'timed_out' && <Bar dataKey="failed" name="Failed" fill={ATTESTATION_COLORS.failed} stackId="a" />}
-                {resultFilter !== 'failed' && <Bar dataKey="timed_out" name="Timed Out" fill={ATTESTATION_COLORS.timed_out} stackId="a" />}
-                <Legend />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="placeholder">
-              <div className="placeholder__icon">&#x1F4CA;</div>
-              <div className="placeholder__text">Attestation volume bar chart</div>
-              <div className="placeholder__subtext">
-                Hourly attestation counts with pass/fail stacking.
+          {/* FR-024: grow into the stretched panel height and center the
+              chart (or empty state) vertically below the title. */}
+          <div style={HOURLY_VOLUME_CHART_WRAPPER_STYLE}>
+            {timelineData.length > 0 ? (
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={timelineData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
+                  <XAxis dataKey="label" fontSize={11} tick={{ fill: 'var(--color-text-secondary)' }} />
+                  <YAxis fontSize={11} tick={{ fill: 'var(--color-text-secondary)' }} />
+                  <Tooltip
+                    contentStyle={{
+                      background: 'var(--color-surface)',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: 'var(--radius-sm)',
+                      color: 'var(--color-text)',
+                    }}
+                  />
+                  {/* FR-110: a result filter keeps only the matching series
+                      (red for failed, orange for timed-out). */}
+                  {!resultFilter && <Bar dataKey="successful" name="Successful" fill={ATTESTATION_COLORS.successful} stackId="a" />}
+                  {resultFilter !== 'timed_out' && <Bar dataKey="failed" name="Failed" fill={ATTESTATION_COLORS.failed} stackId="a" />}
+                  {resultFilter !== 'failed' && <Bar dataKey="timed_out" name="Timed Out" fill={ATTESTATION_COLORS.timed_out} stackId="a" />}
+                  <Legend />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="placeholder">
+                <div className="placeholder__icon">&#x1F4CA;</div>
+                <div className="placeholder__text">Attestation volume bar chart</div>
+                <div className="placeholder__subtext">
+                  Hourly attestation counts with pass/fail stacking.
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
