@@ -15,9 +15,16 @@ import { alertsApi } from '../alerts';
 beforeEach(() => vi.clearAllMocks());
 
 describe('alertsApi', () => {
-  it('list calls GET /alerts with params', async () => {
+  it('list calls GET /alerts with an explicit single page', async () => {
     await alertsApi.list({ severity: 'critical', page: 1 });
-    expect(mockGet).toHaveBeenCalledWith('/alerts', { params: { severity: 'critical', page: 1 } });
+    expect(mockGet).toHaveBeenCalledWith('/alerts', { params: { severity: 'critical', page: 1, per_page: 5 } });
+  });
+
+  // FR-117/FR-118: the frontend speaks `page_size`; the mapping to the
+  // deployed `per_page` parameter lives only here.
+  it('list maps page_size to the backend per_page parameter', async () => {
+    await alertsApi.list({ page: 2, page_size: 50 });
+    expect(mockGet).toHaveBeenCalledWith('/alerts', { params: { page: 2, per_page: 50 } });
   });
 
   it('summary calls GET /alerts/summary', async () => {

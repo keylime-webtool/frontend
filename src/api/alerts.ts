@@ -2,8 +2,15 @@ import apiClient from './client';
 import type { Alert, AlertSummary, PaginatedResponse } from '@/types';
 
 export const alertsApi = {
-  list(params?: { severity?: string; state?: string; type?: string; page?: number; per_page?: number }) {
-    return apiClient.get<PaginatedResponse<Alert>>('/alerts', { params });
+  list(params?: { severity?: string; state?: string; type?: string; page?: number; page_size?: number }) {
+    const { page = 1, page_size = 5, ...filters } = params ?? {};
+    // FR-117 sends `page_size`, but the deployed handler still reads
+    // `per_page` (default 25); FR-118 renames it backend-side, after
+    // which this mapping collapses to passing `page_size` through.
+    // The explicit defaults keep every request single-page (FR-117).
+    return apiClient.get<PaginatedResponse<Alert>>('/alerts', {
+      params: { ...filters, page, per_page: page_size },
+    });
   },
 
   summary() {
