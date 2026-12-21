@@ -15,6 +15,7 @@ import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { useOutletContext, useNavigate } from 'react-router';
 import { useFormatTimestamp } from '@/store/visualizationStore';
 import { humanizeLabel } from '@/utils/humanize';
+import { extractApiErrorMessage } from '@/utils/apiError';
 import { ATTESTED_STATES, FAILED_STATES, TIMEOUT_STATES } from '@/constants/agentStates';
 import type { Alert } from '@/types';
 import {
@@ -59,7 +60,11 @@ export function Dashboard() {
     enabled: isBackendMode,
   });
 
-  const { data: attestationTimeline } = useQuery({
+  const {
+    data: attestationTimeline,
+    isError: timelineLoadFailed,
+    refetch: refetchTimeline,
+  } = useQuery({
     queryKey: ['attestations', 'timeline', timeRange],
     queryFn: () => attestationsApi.timeline(timeRange),
     select: (res) => res.data,
@@ -85,7 +90,13 @@ export function Dashboard() {
     enabled: isBackendMode,
   });
 
-  const { data: alertsData } = useQuery({
+  const {
+    data: alertsData,
+    isError: alertsLoadFailed,
+    error: alertsError,
+    refetch: refetchAlerts,
+    dataUpdatedAt: alertsDataUpdatedAt,
+  } = useQuery({
     queryKey: ['alerts', 'dashboard'],
     queryFn: () => alertsApi.list({ per_page: 100 }),
     select: (res) => res.data,
@@ -230,7 +241,38 @@ export function Dashboard() {
             ))}
           </div>
         </div>
-        {alertChartData.length > 0 ? (
+        {alertsLoadFailed && alertChartData.length === 0 ? (
+          <div className="placeholder">
+            <div className="placeholder__icon">&#x26A0;</div>
+            <div className="placeholder__text">Failed to load alert data</div>
+            <div className="placeholder__subtext">
+              {extractApiErrorMessage(alertsError, 'The alerts request failed.')}
+            </div>
+            <button
+              type="button"
+              onClick={() => { void refetchAlerts(); }}
+              style={{
+                marginTop: 12,
+                padding: '6px 16px',
+                fontSize: '13px',
+                fontWeight: 600,
+                border: '1px solid var(--color-border)',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--color-surface)',
+                color: 'var(--color-text)',
+                cursor: 'pointer',
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        ) : alertChartData.length > 0 ? (
+          <>
+          {alertsLoadFailed && (
+            <div style={{ marginBottom: 8, fontSize: 13, color: 'var(--color-warning, #e8a317)' }}>
+              Alert data may be stale — last successful update: {fmtTs(alertsDataUpdatedAt)}
+            </div>
+          )}
           <ResponsiveContainer width="100%" height={280}>
             <PieChart>
               <Pie
@@ -273,6 +315,7 @@ export function Dashboard() {
               />
             </PieChart>
           </ResponsiveContainer>
+          </>
         ) : (
           <div className="placeholder">
             <div className="placeholder__icon">&#x25EF;</div>
@@ -320,6 +363,31 @@ export function Dashboard() {
               <Legend />
             </BarChart>
           </ResponsiveContainer>
+        ) : timelineLoadFailed ? (
+          <div className="placeholder">
+            <div className="placeholder__icon">&#x26A0;</div>
+            <div className="placeholder__text">Failed to load attestation timeline</div>
+            <div className="placeholder__subtext">
+              The timeline request failed. Data may be incomplete while services are unreachable.
+            </div>
+            <button
+              type="button"
+              onClick={() => { void refetchTimeline(); }}
+              style={{
+                marginTop: 12,
+                padding: '6px 16px',
+                fontSize: '13px',
+                fontWeight: 600,
+                border: '1px solid var(--color-border)',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--color-surface)',
+                color: 'var(--color-text)',
+                cursor: 'pointer',
+              }}
+            >
+              Retry
+            </button>
+          </div>
         ) : (
           <div className="placeholder">
             <div className="placeholder__icon">&#x1F4CA;</div>

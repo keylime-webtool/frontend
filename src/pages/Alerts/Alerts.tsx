@@ -16,6 +16,7 @@ import {
 } from '@/constants/colors';
 import { createPieLabelRenderer } from '@/utils/pieLabel';
 import { humanizeLabel } from '@/utils/humanize';
+import { extractApiErrorMessage } from '@/utils/apiError';
 
 function buildChartData(items: Alert[], key: keyof Alert): { name: string; value: number }[] {
   const counts = new Map<string, number>();
@@ -177,7 +178,14 @@ export function Alerts() {
     placeholderData: keepPreviousData,
   });
 
-  const { data: alerts, isLoading } = useQuery({
+  const {
+    data: alerts,
+    isLoading,
+    isError: alertsLoadFailed,
+    error: alertsError,
+    refetch: refetchAlerts,
+    dataUpdatedAt: alertsDataUpdatedAt,
+  } = useQuery({
     queryKey: ['alerts', severityFilter, stateFilter, typeFilter],
     queryFn: () =>
       alertsApi.list({
@@ -409,12 +417,47 @@ export function Alerts() {
         <div className="placeholder">
           <div className="placeholder__text">Loading alerts...</div>
         </div>
+      ) : alertsLoadFailed && alertItems.length === 0 ? (
+        <div className="section placeholder">
+          <div className="placeholder__icon">&#x26A0;</div>
+          <div className="placeholder__text">Failed to load alerts</div>
+          <div className="placeholder__subtext">
+            {extractApiErrorMessage(alertsError, 'The alerts request failed.')}
+          </div>
+          <button
+            type="button"
+            onClick={() => { void refetchAlerts(); }}
+            style={{
+              marginTop: 12,
+              padding: '6px 16px',
+              fontSize: '13px',
+              fontWeight: 600,
+              border: '1px solid var(--color-border)',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--color-surface)',
+              color: 'var(--color-text)',
+              cursor: 'pointer',
+            }}
+          >
+            Retry
+          </button>
+        </div>
       ) : (
-        <DataTable<Alert>
-          columns={columns}
-          data={alertItems}
-          keyField="id"
-        />
+        <>
+          {alertsLoadFailed && (
+            <div
+              className="section"
+              style={{ padding: '12px 20px', marginBottom: 12, fontSize: 13, color: 'var(--color-warning, #e8a317)' }}
+            >
+              Alerts may be stale — last successful update: {fmtTs(alertsDataUpdatedAt)}
+            </div>
+          )}
+          <DataTable<Alert>
+            columns={columns}
+            data={alertItems}
+            keyField="id"
+          />
+        </>
       )}
 
       <div className="charts-row" style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '24px' }}>

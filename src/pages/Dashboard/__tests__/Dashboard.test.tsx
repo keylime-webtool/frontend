@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Dashboard } from '../Dashboard';
@@ -139,6 +139,41 @@ describe('Dashboard', () => {
     } as never);
     renderDashboard();
     expect(await screen.findByText('No alert data to display')).toBeInTheDocument();
+  });
+
+  it('shows a load-error placeholder with retry when the alerts request fails', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    vi.mocked(alertsApi.list).mockRejectedValueOnce(new Error('Network Error'));
+    renderDashboard();
+    expect(await screen.findByText('Failed to load alert data')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByText('No alert data to display')).not.toBeInTheDocument();
+  });
+
+  it('marks retained alert data stale when a refetch fails', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <Dashboard />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Total Agents')).toBeInTheDocument();
+    vi.mocked(alertsApi.list).mockRejectedValueOnce(new Error('Network Error'));
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: ['alerts', 'dashboard'] });
+    });
+    expect(await screen.findByText(/Alert data may be stale/)).toBeInTheDocument();
+  });
+
+  it('shows a load-error placeholder when the attestation timeline request fails', async () => {
+    const { attestationsApi } = await import('@/api/attestations');
+    vi.mocked(attestationsApi.timeline).mockRejectedValueOnce(new Error('Network Error'));
+    renderDashboard();
+    expect(await screen.findByText('Failed to load attestation timeline')).toBeInTheDocument();
+    expect(screen.queryByText('No attestation timeline data')).not.toBeInTheDocument();
   });
 
   it('renders 100.0% when all agents are passing', async () => {

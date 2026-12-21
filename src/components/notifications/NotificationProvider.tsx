@@ -1,8 +1,9 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsDirectMode } from '@/hooks/useConnectionMode';
 import { useWebSocket } from '@/hooks/useWebSocket';
+import { useWebSocketConnectionStore } from '@/store/wsConnectionStore';
 import { useToasts } from './ToastContext';
 import type { NotificationRecord } from '@/types';
 
@@ -26,10 +27,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   // relies exclusively on polling, so the socket must never connect.
   const isDirectMode = useIsDirectMode();
   const recentToastKeysRef = useRef<Map<string, number>>(new Map());
+  const setWsConnected = useWebSocketConnectionStore((state) => state.setConnected);
+  const wsEnabled = isAuthenticated && !isDirectMode;
 
-  useWebSocket({
+  const { connected } = useWebSocket({
     channel: NOTIFICATIONS_CHANNEL,
-    enabled: isAuthenticated && !isDirectMode,
+    enabled: wsEnabled,
     onMessage: (data) => {
       const notification = asNotificationCreated(data);
       if (!notification) return;
@@ -39,6 +42,13 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       showToast(notification);
     },
   });
+
+  // Publish socket state for the connectivity banner; `null` when no
+  // socket is expected (anonymous or Direct Mode) so the banner only
+  // reports genuinely disconnected sockets.
+  useEffect(() => {
+    setWsConnected(wsEnabled ? connected : null);
+  }, [wsEnabled, connected, setWsConnected]);
 
   return <>{children}</>;
 }

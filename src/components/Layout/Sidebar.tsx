@@ -1,11 +1,8 @@
 import { NavLink } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
-import { performanceApi } from '@/api/performance';
-import { settingsApi } from '@/api/settings';
 import { useDirectServiceProbe } from '@/api/direct/hooks';
+import { useBackendHealth } from '@/hooks/useBackendHealth';
 import { useIsDirectMode } from '@/hooks/useConnectionMode';
 import { DirectModeIndicator } from '@/components/direct/DirectModeIndicator';
-import type { IntegrationService } from '@/types';
 
 const NAV_ITEMS = [
   { path: '/', label: 'Dashboard', icon: '\u2302' },
@@ -28,41 +25,14 @@ const DIRECT_MODE_HIDDEN_PATHS = new Set([
 
 function useHasServiceDown(): boolean {
   const isDirectMode = useIsDirectMode();
-
-  const { data: backendStatus } = useQuery({
-    queryKey: ['integrations', 'backend-health'],
-    queryFn: async () => {
-      const start = performance.now();
-      try {
-        await settingsApi.getKeylime();
-        return { status: 'up' as const, latency_ms: Math.round(performance.now() - start) };
-      } catch {
-        return { status: 'down' as const, latency_ms: Math.round(performance.now() - start) };
-      }
-    },
-    refetchInterval: 1000,
-    enabled: !isDirectMode,
-  });
-
-  const backendUp = backendStatus?.status === 'up';
-
-  const { data: services } = useQuery({
-    queryKey: ['integrations', 'status'],
-    queryFn: () => performanceApi.integrations(),
-    select: (res) => res.data,
-    refetchInterval: 1000,
-    enabled: !isDirectMode && backendUp,
-  });
-
+  const { backendDown, downServices } = useBackendHealth();
   const verifierProbe = useDirectServiceProbe('verifier');
   const registrarProbe = useDirectServiceProbe('registrar');
 
   if (isDirectMode) {
     return verifierProbe.data?.status === 'down' || registrarProbe.data?.status === 'down';
   }
-  if (backendStatus?.status === 'down') return true;
-  const svcList: IntegrationService[] = Array.isArray(services) ? services : [];
-  return svcList.some((s) => s.status.toLowerCase() === 'down');
+  return backendDown || downServices.length > 0;
 }
 
 export function Sidebar() {
