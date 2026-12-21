@@ -1,8 +1,6 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { StatusBadge } from '@/components/common/StatusBadge';
-import { performanceApi } from '@/api/performance';
-import { settingsApi, type KeylimeSettings } from '@/api/settings';
+import { useBackendHealth } from '@/hooks/useBackendHealth';
 import { useDirectServiceProbe, type DirectProbeResult } from '@/api/direct/hooks';
 import { useConnectionMode } from '@/hooks/useConnectionMode';
 import { getBackendUrl } from '@/api/client';
@@ -29,47 +27,21 @@ function probeToService(probe: DirectProbeResult): IntegrationService {
 export function Integrations() {
   const viewMode = useVisualizationStore((s) => s.integrationsViewMode);
   const setViewMode = useVisualizationStore((s) => s.setIntegrationsViewMode);
-  const { isDirectMode, isBackendMode } = useConnectionMode();
+  const { isDirectMode } = useConnectionMode();
 
-  const { data: backendResult, isLoading: backendLoading } = useQuery({
-    queryKey: ['integrations', 'backend-health'],
-    queryFn: async () => {
-      const start = performance.now();
-      try {
-        const res = await settingsApi.getKeylime();
-        return {
-          status: 'up' as const,
-          latency_ms: Math.round(performance.now() - start),
-          keylime: (res.data ?? null) as KeylimeSettings | null,
-        };
-      } catch {
-        return {
-          status: 'down' as const,
-          latency_ms: Math.round(performance.now() - start),
-          keylime: null as KeylimeSettings | null,
-        };
-      }
-    },
-    refetchInterval: 1000,
-    // FR-103: the Webtool Backend health check is not rendered or polled in Direct Mode.
-    enabled: isBackendMode,
-  });
-
-  const backendUp = backendResult?.status === 'up';
+  const {
+    backendResult,
+    backendLoading,
+    backendUp,
+    services: serviceList,
+    servicesLoading: isLoading,
+  } = useBackendHealth();
 
   const envMode: EnvMode = useMemo(() => {
     const keylime = backendResult?.keylime;
     if (!keylime) return 'production';
     return detectEnvMode(getBackendUrl(), keylime.verifier_url, keylime.registrar_url);
   }, [backendResult]);
-
-  const { data: services, isLoading } = useQuery({
-    queryKey: ['integrations', 'status'],
-    queryFn: () => performanceApi.integrations(),
-    select: (res) => res.data,
-    refetchInterval: 1000,
-    enabled: isBackendMode && backendUp,
-  });
 
   const verifierProbe = useDirectServiceProbe('verifier');
   const registrarProbe = useDirectServiceProbe('registrar');
@@ -88,11 +60,6 @@ export function Integrations() {
       latency_ms: backendResult.latency_ms,
     };
   }, [backendResult]);
-
-  const serviceList = useMemo(
-    () => (Array.isArray(services) ? services : []) as IntegrationService[],
-    [services],
-  );
 
   const displayedServices = isDirectMode ? directServices : serviceList;
   const loadingServices = isDirectMode ? directLoading : isLoading;

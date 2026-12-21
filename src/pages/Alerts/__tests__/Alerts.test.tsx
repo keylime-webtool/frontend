@@ -277,6 +277,14 @@ describe('Alerts page', () => {
     expect(screen.getByText('Loading alerts...')).toBeInTheDocument();
   });
 
+  it('shows a load-error state with retry when the alerts request fails', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    vi.mocked(alertsApi.list).mockRejectedValueOnce(new Error('Network Error'));
+    renderAlerts();
+    expect(await screen.findByText('Failed to load alerts')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
   it('renders empty pie chart placeholder when no data', async () => {
     const { alertsApi } = await import('@/api/alerts');
     vi.mocked(alertsApi.list).mockResolvedValueOnce({

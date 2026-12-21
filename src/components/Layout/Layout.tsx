@@ -5,6 +5,7 @@ import { TopBar } from './TopBar';
 import { ToastProvider } from '@/components/notifications/ToastProvider';
 import { NotificationProvider } from '@/components/notifications/NotificationProvider';
 import { DirectConnectivityBanner } from '@/components/direct/DirectConnectivityBanner';
+import { BackendConnectivityBanner } from './BackendConnectivityBanner';
 import { useVisualizationStore } from '@/store/visualizationStore';
 import './Layout.css';
 
@@ -62,6 +63,7 @@ export function Layout() {
             />
             <main className="layout__content">
               <DirectConnectivityBanner />
+              <BackendConnectivityBanner />
               <Outlet context={{ timeRange }} />
             </main>
           </div>
