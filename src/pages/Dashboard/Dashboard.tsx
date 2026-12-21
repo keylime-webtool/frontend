@@ -98,7 +98,7 @@ export function Dashboard() {
     dataUpdatedAt: alertsDataUpdatedAt,
   } = useQuery({
     queryKey: ['alerts', 'dashboard'],
-    queryFn: () => alertsApi.list({ per_page: 100 }),
+    queryFn: () => alertsApi.list({ page_size: 100 }),
     select: (res) => res.data,
     placeholderData: keepPreviousData,
     enabled: isBackendMode,

@@ -4,63 +4,84 @@ import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Alerts } from '../Alerts';
 import { useAuthStore } from '@/store/authStore';
+import {
+  useVisualizationStore,
+  DEFAULT_LIST_PAGE_SIZE,
+} from '@/store/visualizationStore';
 import type { UserRole } from '@/types';
 
-vi.mock('@/api/alerts', () => ({
-  alertsApi: {
-    summary: vi.fn().mockResolvedValue({
-      data: { critical: 3, warnings: 7, info: 2, active_alerts: 10, active_critical: 3 },
-    }),
-    list: vi.fn().mockResolvedValue({
-      data: {
-        items: [
-          {
-            id: 'a1', severity: 'critical', type: 'attestation_failure',
-            state: 'new', description: 'Agent failed attestation',
-            affected_agents: ['ag1', 'ag2'], created_timestamp: '2025-06-01T10:00:00Z',
-          },
-          {
-            id: 'a2', severity: 'warning', type: 'cert_expiry',
-            state: 'acknowledged', description: 'Cert expiring soon',
-            affected_agents: ['ag3'], created_timestamp: '2025-06-02T12:00:00Z',
-            escalation_count: 2,
-          },
-          {
-            id: 'a3', severity: 'critical', type: 'pcr_change',
-            state: 'under_investigation', description: 'PCR value drift after kernel update',
-            affected_agents: ['ag4'], created_timestamp: '2025-06-03T09:00:00Z',
-          },
-          {
-            id: 'a4', severity: 'info', type: 'clock_skew',
-            state: 'resolved', description: 'Clock skew corrected after NTP resync',
-            affected_agents: ['ag5'], created_timestamp: '2025-06-04T08:00:00Z',
-          },
-          {
-            id: 'a5', severity: 'info', type: 'service_down',
-            state: 'dismissed', description: 'Service blip during maintenance',
-            affected_agents: [], created_timestamp: '2025-06-05T07:00:00Z',
-          },
-        ],
-      },
-    }),
-    acknowledge: vi.fn().mockResolvedValue({ data: {} }),
-    investigate: vi.fn().mockResolvedValue({ data: {} }),
-    resolve: vi.fn().mockResolvedValue({ data: {} }),
-    dismiss: vi.fn().mockResolvedValue({ data: {} }),
-    escalate: vi.fn().mockResolvedValue({ data: {} }),
-  },
-}));
+vi.mock('@/api/alerts', () => {
+  const alertItems = [
+    {
+      id: 'a1', severity: 'critical', type: 'attestation_failure',
+      state: 'new', description: 'Agent failed attestation',
+      affected_agents: ['ag1', 'ag2'], created_timestamp: '2025-06-01T10:00:00Z',
+    },
+    {
+      id: 'a2', severity: 'warning', type: 'cert_expiry',
+      state: 'acknowledged', description: 'Cert expiring soon',
+      affected_agents: ['ag3'], created_timestamp: '2025-06-02T12:00:00Z',
+      escalation_count: 2,
+    },
+    {
+      id: 'a3', severity: 'critical', type: 'pcr_change',
+      state: 'under_investigation', description: 'PCR value drift after kernel update',
+      affected_agents: ['ag4'], created_timestamp: '2025-06-03T09:00:00Z',
+    },
+    {
+      id: 'a4', severity: 'info', type: 'clock_skew',
+      state: 'resolved', description: 'Clock skew corrected after NTP resync',
+      affected_agents: ['ag5'], created_timestamp: '2025-06-04T08:00:00Z',
+    },
+    {
+      id: 'a5', severity: 'info', type: 'service_down',
+      state: 'dismissed', description: 'Service blip during maintenance',
+      affected_agents: [], created_timestamp: '2025-06-05T07:00:00Z',
+    },
+  ];
+  // FR-117: the mock echoes the requested page/page_size and reports
+  // the totals of a larger alert set so multiple pages exist.
+  const totalItems = 120;
+  const list = vi.fn().mockImplementation(
+    (params: { page?: number; page_size?: number } | undefined) => {
+      const page = params?.page ?? 1;
+      const pageSize = params?.page_size ?? 5;
+      return Promise.resolve({
+        data: {
+          items: alertItems,
+          page,
+          page_size: pageSize,
+          total_items: totalItems,
+          total_pages: Math.max(1, Math.ceil(totalItems / pageSize)),
+        },
+      });
+    },
+  );
+  return {
+    alertsApi: {
+      summary: vi.fn().mockResolvedValue({
+        data: { critical: 3, warnings: 7, info: 2, active_alerts: 10, active_critical: 3 },
+      }),
+      list,
+      acknowledge: vi.fn().mockResolvedValue({ data: {} }),
+      investigate: vi.fn().mockResolvedValue({ data: {} }),
+      resolve: vi.fn().mockResolvedValue({ data: {} }),
+      dismiss: vi.fn().mockResolvedValue({ data: {} }),
+      escalate: vi.fn().mockResolvedValue({ data: {} }),
+    },
+  };
+});
 
 vi.mock('@/api/client', () => ({
   default: { get: vi.fn() },
   getBackendUrl: () => 'http://localhost:8080',
 }));
 
-function renderAlerts() {
+function renderAlerts(initialEntry = '/alerts') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <Alerts />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -80,6 +101,11 @@ function signOut() {
 
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
+  vi.clearAllMocks();
+  // FR-117: keep the persisted entries-per-page preference from
+  // leaking between tests.
+  useVisualizationStore.setState({ alertListPageSize: DEFAULT_LIST_PAGE_SIZE });
   // SR-003: Operator is the minimum role for alert lifecycle actions.
   signInAs('operator');
 });
@@ -285,18 +311,162 @@ describe('Alerts page', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('renders empty pie chart placeholder when no data', async () => {
+  it('hides the pagination footer and shows the empty placeholder when there are no alerts', async () => {
     const { alertsApi } = await import('@/api/alerts');
     vi.mocked(alertsApi.list).mockResolvedValueOnce({
-      data: { items: [] },
+      data: { items: [], page: 1, page_size: 5, total_items: 0, total_pages: 0 },
     } as never);
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <MemoryRouter><Alerts /></MemoryRouter>
-      </QueryClientProvider>,
-    );
+    renderAlerts();
+    expect(await screen.findByText('No data available')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'First' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
     const noDataTexts = await screen.findAllByText('No data');
     expect(noDataTexts.length).toBe(3);
+  });
+});
+
+describe('Alerts pagination (FR-117)', () => {
+  it('requests page 1 with the default 5-entry page size on load', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    renderAlerts();
+    await screen.findByText('Agent failed attestation');
+    expect(vi.mocked(alertsApi.list)).toHaveBeenCalledWith({
+      severity: undefined,
+      state: undefined,
+      type: undefined,
+      page: 1,
+      page_size: 5,
+    });
+  });
+
+  it('offers 5/10/25/50/100 entries per page, defaulting to 5', async () => {
+    renderAlerts();
+    await screen.findByText('Agent failed attestation');
+    const select = screen.getByLabelText('Entries per page') as HTMLSelectElement;
+    expect(select.value).toBe('5');
+    const options = Array.from(select.options).map((option) => option.value);
+    expect(options).toEqual(['5', '10', '25', '50', '100']);
+  });
+
+  it('shows the result-range footer for the current page', async () => {
+    renderAlerts();
+    expect(await screen.findByText('Agent failed attestation')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Showing 1-5 of 120 alerts \| Page 1 of 24/),
+    ).toBeInTheDocument();
+  });
+
+  it('fetches the next page when Next is clicked', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    renderAlerts();
+    await screen.findByText('Agent failed attestation');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.list)).toHaveBeenLastCalledWith({
+        severity: undefined,
+        state: undefined,
+        type: undefined,
+        page: 2,
+        page_size: 5,
+      }),
+    );
+  });
+
+  it('resets to page 1 while preserving the page size when a filter changes', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    renderAlerts();
+    await screen.findByText('Agent failed attestation');
+    fireEvent.change(screen.getByLabelText('Entries per page'), { target: { value: '10' } });
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.list)).toHaveBeenLastCalledWith({
+        severity: undefined,
+        state: undefined,
+        type: undefined,
+        page: 1,
+        page_size: 10,
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.list)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, page_size: 10 }),
+      ),
+    );
+    fireEvent.change(screen.getByLabelText('Filter by severity'), { target: { value: 'critical' } });
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.list)).toHaveBeenLastCalledWith({
+        severity: 'critical',
+        state: undefined,
+        type: undefined,
+        page: 1,
+        page_size: 10,
+      }),
+    );
+  });
+
+  it('resets to page 1 via a KPI card while preserving the page size', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    renderAlerts();
+    await screen.findByText('Agent failed attestation');
+    fireEvent.change(screen.getByLabelText('Entries per page'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.list)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, page_size: 25 }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Critical/ }));
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.list)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ severity: 'critical', page: 1, page_size: 25 }),
+      ),
+    );
+  });
+
+  it('resets to page 1 via Show All Alerts while preserving the page size', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    renderAlerts('/alerts?severity=critical&page=3&page_size=10');
+    await screen.findByText('Agent failed attestation');
+    fireEvent.click(screen.getByText('Show All Alerts'));
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.list)).toHaveBeenLastCalledWith({
+        severity: undefined,
+        state: undefined,
+        type: undefined,
+        page: 1,
+        page_size: 10,
+      }),
+    );
+  });
+
+  it('restores the page and page size from a deep link', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    renderAlerts('/alerts?page=2&page_size=50');
+    await screen.findByText('Agent failed attestation');
+    expect(vi.mocked(alertsApi.list)).toHaveBeenCalledWith({
+      severity: undefined,
+      state: undefined,
+      type: undefined,
+      page: 2,
+      page_size: 50,
+    });
+    expect(
+      (screen.getByLabelText('Entries per page') as HTMLSelectElement).value,
+    ).toBe('50');
+    expect(screen.getByText(/Page 2 of 3/)).toBeInTheDocument();
+  });
+
+  it('jumps to the last valid page when a deep link is past the end', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    vi.mocked(alertsApi.list).mockResolvedValueOnce({
+      data: { items: [], page: 9, page_size: 5, total_items: 8, total_pages: 2 },
+    } as never);
+    renderAlerts('/alerts?page=9');
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.list)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, page_size: 5 }),
+      ),
+    );
+    expect(await screen.findByText(/Page 2 of 24/)).toBeInTheDocument();
   });
 });
