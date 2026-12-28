@@ -167,12 +167,21 @@ describe('CertificateDetail page', () => {
   });
 
   it('triggers PEM download on button click', async () => {
-    const { certificatesApi } = await import('@/api/certificates');
-    renderWithProviders('cert-ek-1');
-    const pemBtn = await screen.findByRole('button', { name: /download.*pem/i });
-    fireEvent.click(pemBtn);
-    await vi.waitFor(() => {
-      expect(certificatesApi.downloadPem).toHaveBeenCalledWith('cert-ek-1');
-    });
+    // jsdom does not implement navigation for the download anchor click.
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    try {
+      const { certificatesApi } = await import('@/api/certificates');
+      renderWithProviders('cert-ek-1');
+      const pemBtn = await screen.findByRole('button', { name: /download.*pem/i });
+      fireEvent.click(pemBtn);
+      await vi.waitFor(() => {
+        expect(certificatesApi.downloadPem).toHaveBeenCalledWith('cert-ek-1');
+        expect(anchorClick).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      anchorClick.mockRestore();
+    }
   });
 });
