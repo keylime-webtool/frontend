@@ -408,18 +408,21 @@ export function Alerts() {
           title="Critical"
           value={summary?.critical ?? '--'}
           variant="danger"
+          subtitle="includes resolved/dismissed"
           onClick={() => setFilterParam('severity', 'critical')}
         />
         <KpiCard
           title="Warnings"
           value={summary?.warnings ?? '--'}
           variant="warning"
+          subtitle="includes resolved/dismissed"
           onClick={() => setFilterParam('severity', 'warning')}
         />
         <KpiCard
           title="Info"
           value={summary?.info ?? '--'}
           variant="info"
+          subtitle="includes resolved/dismissed"
           onClick={() => setFilterParam('severity', 'info')}
         />
       </div>

@@ -192,7 +192,7 @@ export function Dashboard() {
           title="Urgent Alerts"
           value={isDirectMode ? '--' : (alertSummary?.active_alerts ?? '--')}
           variant="warning"
-          subtitle={isDirectMode ? 'not available in Direct Mode' : `${alertSummary?.active_critical ?? 0} critical, ${alertSummary != null ? alertSummary.active_alerts - alertSummary.active_critical : 0} warnings`}
+          subtitle={isDirectMode ? 'not available in Direct Mode' : `${alertSummary?.active_critical ?? 0} active critical, ${alertSummary != null ? alertSummary.active_alerts - alertSummary.active_critical : 0} active warnings`}
           linkTo={isDirectMode ? undefined : '/alerts'}
         />
       </div>

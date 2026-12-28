@@ -122,6 +122,8 @@ describe('Alerts page', () => {
     expect(screen.getByText('7')).toBeInTheDocument();
     const infoCards = screen.getAllByText('2');
     expect(infoCards.length).toBeGreaterThanOrEqual(1);
+    // Issue #236: severity counts cover every lifecycle state.
+    expect(screen.getAllByText('includes resolved/dismissed')).toHaveLength(3);
   });
 
   it('renders alert table rows', async () => {
