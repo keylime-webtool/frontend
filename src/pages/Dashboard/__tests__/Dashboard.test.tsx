@@ -106,7 +106,7 @@ describe('Dashboard', () => {
 
   it('renders alert summary subtitle', async () => {
     renderDashboard();
-    expect(await screen.findByText('2 critical, 3 warnings')).toBeInTheDocument();
+    expect(await screen.findByText('2 active critical, 3 active warnings')).toBeInTheDocument();
   });
 
   it('renders chart dimension toggle buttons', async () => {

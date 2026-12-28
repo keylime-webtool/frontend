@@ -67,7 +67,7 @@ describe('KpiCard', () => {
         title: 'Urgent Alerts',
         value: summary.active_alerts,
         variant: 'warning',
-        subtitle: `${summary.active_critical} critical, ${activeWarnings} warnings`,
+        subtitle: `${summary.active_critical} active critical, ${activeWarnings} active warnings`,
         linkTo: '/alerts',
       });
     }
@@ -80,12 +80,12 @@ describe('KpiCard', () => {
 
     it('shows both critical and warnings counts in subtitle', () => {
       renderUrgentAlerts({ active_alerts: 5, active_critical: 3 });
-      expect(screen.getByText('3 critical, 2 warnings')).toBeDefined();
+      expect(screen.getByText('3 active critical, 2 active warnings')).toBeDefined();
     });
 
     it('handles zero counts gracefully', () => {
       renderUrgentAlerts({ active_alerts: 0, active_critical: 0 });
-      expect(screen.getByText('0 critical, 0 warnings')).toBeDefined();
+      expect(screen.getByText('0 active critical, 0 active warnings')).toBeDefined();
       expect(screen.getByText('0')).toBeDefined();
     });
   });
