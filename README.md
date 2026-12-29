@@ -2,6 +2,8 @@
 
 Web-based frontend for the Keylime Monitoring Dashboard, providing centralized monitoring, management, and compliance for Keylime remote attestation infrastructure.
 
+![Keylime Dashboard Screenshot](./docs/screenshot.png)
+
 Built with React 18, TypeScript, Vite, and React Router.
 
 ## Prerequisites
