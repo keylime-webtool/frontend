@@ -86,3 +86,34 @@ export interface AttestationIncident {
   last_seen: string;
   count: number;
 }
+
+/**
+ * FR-121/FR-122: paginated correlated incident (SDD 3.3.6).
+ * No fields added beyond the spec table; ordering is created_at DESC,
+ * id ASC (deterministic tie-break). Validation follows FR-122: page
+ * and page_size < 1 → 400, page_size capped at 100, default 100
+ * (frontend default 5 for consistency with FR-111/FR-117), beyond
+ * last page → empty items with correct totals.
+ */
+export type CorrelationType = 'Temporal' | 'Causal' | 'Topological' | 'PolicyLinked';
+
+export interface Incident {
+  id: string;
+  correlation_type: CorrelationType;
+  severity: string;
+  affected_agents: string[];
+  failure_type: string;
+  created_at: string;
+  updated_at: string;
+  failure_count: number;
+  root_cause?: string;
+  recommended_action?: string;
+  audit_link?: string;
+  status: string;
+}
+
+export interface IncidentListParams {
+  page?: number;
+  page_size?: number;
+  correlation_type?: string;
+}
