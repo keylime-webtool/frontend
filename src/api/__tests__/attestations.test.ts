@@ -42,6 +42,16 @@ describe('attestationsApi', () => {
     expect(mockGet).toHaveBeenCalledWith('/attestations/incidents', { params: { range: '30d' } });
   });
 
+  it('listIncidents calls GET with pagination and correlation_type (FR-122)', async () => {
+    await attestationsApi.listIncidents({ page: 1, page_size: 5 });
+    expect(mockGet).toHaveBeenCalledWith('/attestations/incidents', { params: { page: 1, page_size: 5 } });
+  });
+
+  it('listIncidents forwards correlation_type filter (FR-121)', async () => {
+    await attestationsApi.listIncidents({ page: 2, page_size: 50, correlation_type: 'Temporal' });
+    expect(mockGet).toHaveBeenCalledWith('/attestations/incidents', { params: { page: 2, page_size: 50, correlation_type: 'Temporal' } });
+  });
+
   it('rollbackPolicy calls POST with incident_id', async () => {
     await attestationsApi.rollbackPolicy('inc-1');
     expect(mockPost).toHaveBeenCalledWith('/attestations/rollback-policy', { incident_id: 'inc-1' });

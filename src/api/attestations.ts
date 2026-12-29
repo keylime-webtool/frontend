@@ -5,6 +5,8 @@ import type {
   AttestationSummary,
   AttestationTimelinePoint,
   AttestationIncident,
+  Incident,
+  IncidentListParams,
   PaginatedResponse,
 } from '@/types';
 
@@ -36,6 +38,18 @@ export const attestationsApi = {
   incidents(timeRange?: string) {
     return apiClient.get<AttestationIncident[]>('/attestations/incidents', {
       params: { range: timeRange },
+    });
+  },
+
+  /**
+   * FR-122: paginated correlated incident list, sole source for the
+   * Attestation Analytics incident view (FR-121). No unbounded fetch.
+   * Server orders by created_at DESC, id ASC; validation and caps
+   * mirror FR-112 (page/page_size <1 → 400, page_size capped 100).
+   */
+  listIncidents(params?: IncidentListParams) {
+    return apiClient.get<PaginatedResponse<Incident>>('/attestations/incidents', {
+      params,
     });
   },
 
