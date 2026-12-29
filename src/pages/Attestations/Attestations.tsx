@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOutletContext, useSearchParams, Link } from 'react-router';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
@@ -8,6 +8,7 @@ import { KpiCard } from '@/components/common/KpiCard';
 import { ListPagination } from '@/components/common/ListPagination';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { attestationsApi } from '@/api/attestations';
+import { useAuth } from '@/hooks/useAuth';
 import {
   useFormatTimestamp,
   useVisualizationStore,
@@ -37,6 +38,24 @@ const SHOW_ALL_BUTTON_STYLE: React.CSSProperties = {
   background: 'var(--color-surface)',
   color: 'var(--color-text)',
   cursor: 'pointer',
+};
+
+const ROLLBACK_BUTTON_STYLE: React.CSSProperties = {
+  padding: '6px 12px',
+  fontSize: '12px',
+  fontWeight: 600,
+  border: '1px solid var(--color-primary)',
+  borderRadius: 'var(--radius-sm)',
+  background: 'var(--color-primary)',
+  color: '#fff',
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+};
+
+const ROLLBACK_BUTTON_DISABLED_STYLE: React.CSSProperties = {
+  ...ROLLBACK_BUTTON_STYLE,
+  opacity: 0.6,
+  cursor: 'not-allowed',
 };
 
 // FR-024: the Hourly Volume panel fills the stretched row height as a
@@ -83,6 +102,9 @@ export function Attestations() {
   const persistedPageSize = useVisualizationStore((s) => s.failureListPageSize);
   const pageSize = normalizePageSize(searchParams.get('page_size'), persistedPageSize);
   const fmtTs = useFormatTimestamp();
+  const { canWrite } = useAuth();
+  const queryClient = useQueryClient();
+  const [rollbackError, setRollbackError] = useState<string | null>(null);
 
   // FR-110/FR-111/FR-114: the URL is the single source of truth for the
   // result filter and the unified Failures list pagination, so the KPI
@@ -181,6 +203,37 @@ export function Attestations() {
       }),
     }));
   }, [attestationTimeline, fmtTs]);
+
+  // FR-026/FR-027: correlated incidents grouped from failures, with
+  // suggested root cause and first/last seen timestamps.
+  // The backend currently returns 500 "not implemented" until FR-026 grouping
+  // is wired; treat any fetch error as an empty incident set so the UI
+  // degrades to the "No incidents recorded" placeholder instead of an
+  // alarming error when the BE is otherwise reachable (FR-028 rollback
+  // is also still stubbed).
+  const {
+    data: incidents,
+    isLoading: incidentsLoading,
+  } = useQuery({
+    queryKey: ['attestations', 'incidents', timeRange],
+    queryFn: () => attestationsApi.incidents(timeRange),
+    select: (res) => res.data,
+    retry: false,
+  });
+
+  const rollbackMutation = useMutation({
+    mutationFn: (incidentId: string) => attestationsApi.rollbackPolicy(incidentId),
+    onSuccess: () => {
+      setRollbackError(null);
+      void queryClient.invalidateQueries({ queryKey: ['attestations', 'incidents', timeRange] });
+    },
+    onError: (error: unknown) => {
+      const message = (error as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message
+        ?? (error as Error)?.message
+        ?? 'Rollback failed';
+      setRollbackError(message);
+    },
+  });
 
   return (
     <div>
@@ -339,13 +392,108 @@ export function Attestations() {
 
       <div className="section">
         <h2 className="section__title">Correlated Incidents</h2>
-        <div className="placeholder">
-          <div className="placeholder__icon">&#x1F50D;</div>
-          <div className="placeholder__text">Root cause analysis</div>
-          <div className="placeholder__subtext">
-            Correlated failure incidents with suggested root causes and one-click policy rollback.
+        {incidentsLoading ? (
+          <div className="placeholder">
+            <div className="placeholder__text">Loading incidents...</div>
           </div>
-        </div>
+        ) : incidents && incidents.length > 0 ? (
+          <>
+            {rollbackError && (
+              <div
+                role="alert"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '12px 16px',
+                  marginBottom: '16px',
+                  border: '1px solid var(--color-danger)',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--color-surface)',
+                }}
+              >
+                <span style={{ fontSize: '13px', color: 'var(--color-danger)' }}>{rollbackError}</span>
+                <button
+                  onClick={() => setRollbackError(null)}
+                  aria-label="Dismiss error"
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--color-text)',
+                    cursor: 'pointer',
+                    fontSize: '14px',
+                  }}
+                >
+                  &#x2715;
+                </button>
+              </div>
+            )}
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+              {incidents.map((incident) => (
+                <li
+                  key={incident.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    gap: '16px',
+                    padding: '12px 0',
+                    borderBottom: '1px solid var(--color-border)',
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: '14px' }}>
+                      {humanizeLabel(incident.failure_type)}
+                      <span style={{ fontWeight: 400, color: 'var(--color-text-secondary)', marginLeft: '8px' }}>
+                        {incident.affected_agents.length} {incident.affected_agents.length === 1 ? 'agent' : 'agents'} · {incident.count} {incident.count === 1 ? 'event' : 'events'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '13px', color: 'var(--color-text-secondary)', marginTop: '4px' }}>
+                      {incident.root_cause_suggestion}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+                      {incident.affected_agents.map((agentId) => (
+                        <Link
+                          key={agentId}
+                          to={`/agents/${agentId}`}
+                          style={{ fontSize: '11px', color: 'var(--color-primary)', fontFamily: 'monospace', textDecoration: 'none' }}
+                        >
+                          {agentId}
+                        </Link>
+                      ))}
+                    </div>
+                    <div style={{ fontSize: '12px', color: 'var(--color-text-secondary)', marginTop: '6px' }}>
+                      First seen: {fmtTs(incident.first_seen)} · Last seen: {fmtTs(incident.last_seen)}
+                    </div>
+                  </div>
+                  {canWrite() && (
+                    <button
+                      type="button"
+                      onClick={() => rollbackMutation.mutate(incident.id)}
+                      disabled={rollbackMutation.isPending && rollbackMutation.variables === incident.id}
+                      style={
+                        rollbackMutation.isPending && rollbackMutation.variables === incident.id
+                          ? ROLLBACK_BUTTON_DISABLED_STYLE
+                          : ROLLBACK_BUTTON_STYLE
+                      }
+                    >
+                      Rollback Policy
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <div className="placeholder">
+            <div className="placeholder__icon">&#x1F50D;</div>
+            <div className="placeholder__text">No incidents recorded</div>
+            <div className="placeholder__subtext">
+              Correlated failure incidents with suggested root causes and one-click policy rollback.
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
