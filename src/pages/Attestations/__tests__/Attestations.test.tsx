@@ -4,9 +4,9 @@ import { render, screen, within, fireEvent, waitFor } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, Outlet, useLocation } from 'react-router';
 import { Attestations } from '../Attestations';
-import { useVisualizationStore, DEFAULT_FAILURE_PAGE_SIZE } from '@/store/visualizationStore';
+import { useVisualizationStore, DEFAULT_FAILURE_PAGE_SIZE, DEFAULT_LIST_PAGE_SIZE } from '@/store/visualizationStore';
 import { useAuthStore } from '@/store/authStore';
-import type { AttestationFailuresParams, AttestationFailure, PaginatedResponse, AttestationIncident, UserRole } from '@/types';
+import type { AttestationFailuresParams, AttestationFailure, PaginatedResponse, Incident, UserRole } from '@/types';
 
 vi.mock('@/api/attestations', () => ({
   attestationsApi: {
@@ -43,6 +43,7 @@ vi.mock('@/api/attestations', () => ({
       ],
     }),
     incidents: vi.fn().mockResolvedValue({ data: [] }),
+    listIncidents: vi.fn().mockResolvedValue({ data: { items: [], page: 1, page_size: 5, total_items: 0, total_pages: 0 } }),
     rollbackPolicy: vi.fn().mockResolvedValue({ data: {} }),
   },
 }));
@@ -126,7 +127,7 @@ function signOut() {
 // persists across tests via localStorage; reset it so every test starts
 // from the 5-entry default.
 beforeEach(() => {
-  useVisualizationStore.setState({ failureListPageSize: DEFAULT_FAILURE_PAGE_SIZE });
+  useVisualizationStore.setState({ failureListPageSize: DEFAULT_FAILURE_PAGE_SIZE, incidentListPageSize: DEFAULT_LIST_PAGE_SIZE });
   signOut();
 });
 
@@ -731,37 +732,66 @@ describe('Attestations', () => {
   });
 
   describe('FR-026/FR-027/FR-028 Correlated Incidents', () => {
-    const INCIDENT_ONE: AttestationIncident = {
+    const INCIDENT_ONE: Incident = {
       id: 'inc-1',
+      correlation_type: 'PolicyLinked',
+      severity: 'Critical',
       affected_agents: ['agent-001', 'agent-002', 'agent-003'],
       failure_type: 'policy_violation',
-      root_cause_suggestion: 'Policy production-v2 updated 3 minutes ago — consider rollback',
-      first_seen: '2025-01-01T00:00:00Z',
-      last_seen: '2025-01-01T00:02:00Z',
-      count: 15,
+      created_at: '2025-01-01T00:00:00Z',
+      updated_at: '2025-01-01T00:02:00Z',
+      failure_count: 15,
+      root_cause: 'Policy production-v2 updated 3 minutes ago — consider rollback',
+      recommended_action: 'Rollback policy to previous version',
+      audit_link: '/audit?incident=inc-1',
+      status: 'open',
     };
 
-    const INCIDENT_UNKNOWN: AttestationIncident = {
+    const INCIDENT_UNKNOWN: Incident = {
       id: 'inc-2',
+      correlation_type: 'Temporal',
+      severity: 'High',
       affected_agents: ['agent-010'],
       failure_type: 'unknown',
-      root_cause_suggestion: 'Unknown — manual investigation required',
-      first_seen: '2025-01-02T10:00:00Z',
-      last_seen: '2025-01-02T10:05:00Z',
-      count: 1,
+      created_at: '2025-01-02T10:00:00Z',
+      updated_at: '2025-01-02T10:05:00Z',
+      failure_count: 1,
+      root_cause: 'Unknown — manual investigation required',
+      status: 'open',
     };
 
-    it('calls incidents with the current timeRange', async () => {
+    function paginatedIncidents(
+      items: Incident[],
+      { page = 1, pageSize = 5, totalItems = items.length, totalPages }: {
+        page?: number;
+        pageSize?: number;
+        totalItems?: number;
+        totalPages?: number;
+      } = {},
+    ): PaginatedResponse<Incident> {
+      return {
+        items,
+        page,
+        page_size: pageSize,
+        total_items: totalItems,
+        total_pages: totalPages ?? Math.max(1, Math.ceil(totalItems / pageSize)),
+      };
+    }
+
+    it('calls listIncidents with incident_page and incident_page_size', async () => {
       renderAttestations();
       await findSection('Correlated Incidents');
       const attestationsApi = await importAttestationsApi();
-      expect(vi.mocked(attestationsApi.incidents)).toHaveBeenCalledWith('24h');
-      expect(vi.mocked(attestationsApi.incidents)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenCalledWith({
+        page: 1,
+        page_size: 5,
+        correlation_type: undefined,
+      });
     });
 
     it('renders incidents with humanized failure type, agent count and root cause', async () => {
       const attestationsApi = await importAttestationsApi();
-      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([INCIDENT_ONE]) } as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
       expect(await within(section).findByText(/Policy Violation/)).toBeInTheDocument();
@@ -772,7 +802,7 @@ describe('Attestations', () => {
 
     it('renders agent ID hyperlinks to /agents/:id (FR-082)', async () => {
       const attestationsApi = await importAttestationsApi();
-      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([INCIDENT_ONE]) } as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
       const link1 = await within(section).findByRole('link', { name: 'agent-001' });
@@ -781,20 +811,19 @@ describe('Attestations', () => {
       expect(within(section).getByRole('link', { name: 'agent-003' })).toHaveAttribute('href', '/agents/agent-003');
     });
 
-    it('renders first_seen and last_seen timestamps', async () => {
+    it('renders created_at and updated_at timestamps', async () => {
       const attestationsApi = await importAttestationsApi();
-      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([INCIDENT_ONE]) } as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
-      // useFormatTimestamp renders the year from the ISO timestamp
-      const timestamps = await within(section).findByText(/First seen:/);
+      const timestamps = await within(section).findByText(/Created:/);
       expect(timestamps.textContent).toMatch(/2025/);
-      expect(within(section).getByText(/Last seen:/)).toBeInTheDocument();
+      expect(within(section).getByText(/Updated:/)).toBeInTheDocument();
     });
 
     it('shows empty state when no incidents recorded', async () => {
       const attestationsApi = await importAttestationsApi();
-      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [] } as never);
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([], { totalItems: 0, totalPages: 0 }) } as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
       expect(await within(section).findByText('No incidents recorded')).toBeInTheDocument();
@@ -802,21 +831,19 @@ describe('Attestations', () => {
     });
 
     it('hides rollback action for Viewer (absent from DOM)', async () => {
-      // default beforeEach signs out -> viewer
       const attestationsApi = await importAttestationsApi();
-      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([INCIDENT_ONE]) } as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
       await within(section).findByText(/Policy Violation/);
       expect(within(section).queryByRole('button', { name: 'Rollback Policy' })).not.toBeInTheDocument();
-      // whole section still renders without the action column
       expect(within(section).getByText(/Policy production-v2 updated/)).toBeInTheDocument();
     });
 
     it('shows rollback action for Operator', async () => {
       signInAs('operator');
       const attestationsApi = await importAttestationsApi();
-      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([INCIDENT_ONE]) } as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
       expect(await within(section).findByRole('button', { name: 'Rollback Policy' })).toBeInTheDocument();
@@ -825,7 +852,7 @@ describe('Attestations', () => {
     it('shows rollback action for Admin', async () => {
       signInAs('admin');
       const attestationsApi = await importAttestationsApi();
-      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([INCIDENT_ONE]) } as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
       expect(await within(section).findByRole('button', { name: 'Rollback Policy' })).toBeInTheDocument();
@@ -834,7 +861,7 @@ describe('Attestations', () => {
     it('fires rollbackPolicy with incident id on click', async () => {
       signInAs('operator');
       const attestationsApi = await importAttestationsApi();
-      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([INCIDENT_ONE]) } as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
       const button = await within(section).findByRole('button', { name: 'Rollback Policy' });
@@ -844,7 +871,7 @@ describe('Attestations', () => {
 
     it('renders Unknown root cause when no change is found (FR-027)', async () => {
       const attestationsApi = await importAttestationsApi();
-      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_UNKNOWN] } as never);
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([INCIDENT_UNKNOWN]) } as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
       expect(await within(section).findByText('Unknown — manual investigation required')).toBeInTheDocument();
@@ -852,7 +879,7 @@ describe('Attestations', () => {
 
     it('renders multiple incidents with correct agent links', async () => {
       const attestationsApi = await importAttestationsApi();
-      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE, INCIDENT_UNKNOWN] } as never);
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([INCIDENT_ONE, INCIDENT_UNKNOWN]) } as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
       expect(await within(section).findByText(/Policy Violation/)).toBeInTheDocument();
@@ -863,11 +890,217 @@ describe('Attestations', () => {
 
     it('shows loading state while incidents are pending', async () => {
       const attestationsApi = await importAttestationsApi();
-      // Never resolve to keep loading state
-      vi.mocked(attestationsApi.incidents).mockReturnValue(new Promise(() => {}) as never);
+      vi.mocked(attestationsApi.listIncidents).mockReturnValue(new Promise(() => {}) as never);
       renderAttestations();
       const section = await findSection('Correlated Incidents');
       expect(within(section).getByText('Loading incidents...')).toBeInTheDocument();
+    });
+
+    it('keeps incident detail link navigable on every page (FR-027/028)', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([INCIDENT_ONE]) } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      expect(await within(section).findByRole('link', { name: 'View details' })).toHaveAttribute('href', '/attestations/incidents/inc-1');
+    });
+  });
+
+  describe('FR-121/FR-122 paginated incident list', () => {
+    const TOTAL_INCIDENTS = 200;
+
+    function paginatedIncidents(
+      items: Incident[],
+      { page = 1, pageSize = 5, totalItems = items.length, totalPages }: {
+        page?: number;
+        pageSize?: number;
+        totalItems?: number;
+        totalPages?: number;
+      } = {},
+    ): PaginatedResponse<Incident> {
+      return {
+        items,
+        page,
+        page_size: pageSize,
+        total_items: totalItems,
+        total_pages: totalPages ?? Math.max(1, Math.ceil(totalItems / pageSize)),
+      };
+    }
+
+    function incidentForPage(page: number): Incident {
+      return {
+        id: `inc-page-${page}`,
+        correlation_type: 'Temporal',
+        severity: 'Critical',
+        affected_agents: [`incident-agent-${page}`],
+        failure_type: 'quote_invalid',
+        created_at: '2025-01-01T00:00:00Z',
+        updated_at: '2025-01-01T00:01:00Z',
+        failure_count: 10,
+        root_cause: `Root cause ${page}`,
+        status: 'open',
+      };
+    }
+
+    beforeEach(async () => {
+      const attestationsApi = await importAttestationsApi();
+      // Reset failures to default empty to avoid cross-pager collisions (FR-111 mock persists)
+      vi.mocked(attestationsApi.failures).mockResolvedValue({
+        data: { items: [], page: 1, page_size: 5, total_items: 0, total_pages: 0 },
+      } as never);
+      vi.mocked(attestationsApi.listIncidents).mockImplementation(((params: Record<string, unknown> = {}) => {
+        const page = (params.page as number) ?? 1;
+        const pageSize = (params.page_size as number) ?? 5;
+        const totalPages = Math.ceil(TOTAL_INCIDENTS / pageSize);
+        const items = page > totalPages ? [] : [incidentForPage(page)];
+        return Promise.resolve({ data: paginatedIncidents(items, { page, pageSize, totalItems: TOTAL_INCIDENTS, totalPages }) });
+      }) as never);
+    });
+
+    it('requests first page with default 5 on load (FR-121)', async () => {
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      await within(section).findByText('incident-agent-1');
+      const attestationsApi = await importAttestationsApi();
+      expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenCalledWith({ page: 1, page_size: 5, correlation_type: undefined });
+    });
+
+    it('offers 5/10/25/50/100 entries per page for incidents, default 5', async () => {
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      await within(section).findByText('incident-agent-1');
+      const selector = within(section).getByLabelText('Incident entries per page');
+      expect(selector).toHaveValue('5');
+      const values = within(selector).getAllByRole('option').map((o) => o.getAttribute('value'));
+      expect(values).toEqual(['5', '10', '25', '50', '100']);
+    });
+
+    it('shows footer Showing X-Y of Z incidents | Page N of M for first page', async () => {
+      renderAttestations();
+      expect(await screen.findByText('Showing 1-5 of 200 incidents | Page 1 of 40')).toBeInTheDocument();
+    });
+
+    it('fetches next page via Next and updates URL incident_page', async () => {
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      await within(section).findByText('incident-agent-1');
+      fireEvent.click(within(section).getByRole('button', { name: 'Next' }));
+      expect(await within(section).findByText('incident-agent-2')).toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('incident_page=2');
+      const attestationsApi = await importAttestationsApi();
+      expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenLastCalledWith({ page: 2, page_size: 5, correlation_type: undefined });
+      fireEvent.click(within(section).getByRole('button', { name: 'Previous' }));
+      expect(await within(section).findByText('incident-agent-1')).toBeInTheDocument();
+      expect(screen.getByTestId('location')).not.toHaveTextContent('incident_page=');
+    });
+
+    it('jumps to First/Last via pagination controls', async () => {
+      renderAttestations('/attestations?incident_page=2&incident_page_size=50');
+      const section = await findSection('Correlated Incidents');
+      await within(section).findByText('incident-agent-2');
+      fireEvent.click(within(section).getByRole('button', { name: 'First' }));
+      expect(await within(section).findByText('incident-agent-1')).toBeInTheDocument();
+      fireEvent.click(within(section).getByRole('button', { name: 'Last' }));
+      expect(await within(section).findByText('incident-agent-4')).toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('incident_page=4');
+    });
+
+    it('changing page size resets to page 1 and persists', async () => {
+      renderAttestations('/attestations?incident_page=2&incident_page_size=10');
+      const section = await findSection('Correlated Incidents');
+      await within(section).findByText('incident-agent-2');
+      fireEvent.change(within(section).getByLabelText('Incident entries per page'), { target: { value: '50' } });
+      expect(await within(section).findByText('incident-agent-1')).toBeInTheDocument();
+      const attestationsApi = await importAttestationsApi();
+      expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenLastCalledWith({ page: 1, page_size: 50, correlation_type: undefined });
+      expect(screen.getByTestId('location')).toHaveTextContent('incident_page_size=50');
+      expect(screen.getByTestId('location')).not.toHaveTextContent('incident_page=2');
+    });
+
+    it('persists selected incident page size across visits (FR-121)', async () => {
+      const first = renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      await within(section).findByText('incident-agent-1');
+      fireEvent.change(within(section).getByLabelText('Incident entries per page'), { target: { value: '50' } });
+      const attestationsApi = await importAttestationsApi();
+      await waitFor(() => expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenLastCalledWith({ page: 1, page_size: 50, correlation_type: undefined }));
+      first.unmount();
+      renderAttestations();
+      await waitFor(() => expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenLastCalledWith({ page: 1, page_size: 50, correlation_type: undefined }));
+      const section2 = await findSection('Correlated Incidents');
+      expect(within(section2).getByLabelText('Incident entries per page')).toHaveValue('50');
+    });
+
+    it('incident_page_size URL takes precedence over persisted', async () => {
+      useVisualizationStore.setState({ incidentListPageSize: 50 });
+      renderAttestations('/attestations?incident_page_size=10');
+      const attestationsApi = await importAttestationsApi();
+      await waitFor(() => expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenCalledWith({ page: 1, page_size: 10, correlation_type: undefined }));
+      const section = await findSection('Correlated Incidents');
+      expect(within(section).getByLabelText('Incident entries per page')).toHaveValue('10');
+    });
+
+    it('filtering by correlation_type resets to page 1 and is server-scoped', async () => {
+      renderAttestations('/attestations?incident_page=3&incident_page_size=10');
+      const section = await findSection('Correlated Incidents');
+      await within(section).findByText('incident-agent-3');
+      fireEvent.change(within(section).getByLabelText('Filter by correlation type'), { target: { value: 'PolicyLinked' } });
+      const attestationsApi = await importAttestationsApi();
+      await waitFor(() => expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenLastCalledWith({ page: 1, page_size: 10, correlation_type: 'PolicyLinked' }));
+      expect(screen.getByTestId('location')).toHaveTextContent('correlation_type=PolicyLinked');
+      expect(screen.getByTestId('location')).not.toHaveTextContent('incident_page=3');
+    });
+
+    it('restores incident pagination and filter from deep link', async () => {
+      renderAttestations('/attestations?incident_page=2&incident_page_size=50&correlation_type=Temporal');
+      const section = await findSection('Correlated Incidents');
+      await within(section).findByText('incident-agent-2');
+      const attestationsApi = await importAttestationsApi();
+      expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenCalledWith({ page: 2, page_size: 50, correlation_type: 'Temporal' });
+      expect((within(section).getByLabelText('Filter by correlation type') as HTMLSelectElement).value).toBe('Temporal');
+      expect(within(section).getByLabelText('Incident entries per page')).toHaveValue('50');
+    });
+
+    it('keeps failures and incidents pagers independent', async () => {
+      renderAttestations('/attestations?page=2&page_size=10&incident_page=3&incident_page_size=25&correlation_type=Causal');
+      const section = await findSection('Correlated Incidents');
+      await within(section).findByText('incident-agent-3');
+      const attestationsApi = await importAttestationsApi();
+      expect(vi.mocked(attestationsApi.failures)).toHaveBeenCalledWith('24h', expect.objectContaining({ page: 2, page_size: 10 }));
+      expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenCalledWith({ page: 3, page_size: 25, correlation_type: 'Causal' });
+      expect(screen.getByTestId('location')).toHaveTextContent('page=2');
+      expect(screen.getByTestId('location')).toHaveTextContent('incident_page=3');
+    });
+
+    it('hides pagination and shows empty placeholder when no incidents', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([], { totalItems: 0, totalPages: 0 }) } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      expect(await within(section).findByText('No incidents recorded')).toBeInTheDocument();
+      expect(within(section).queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
+      expect(within(section).queryByRole('button', { name: 'Previous' })).not.toBeInTheDocument();
+    });
+
+    it('moves to last valid page when incident_page beyond end', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([], { page: 9, pageSize: 5, totalItems: 20, totalPages: 4 }) } as never);
+      renderAttestations('/attestations?incident_page=9');
+      const section = await findSection('Correlated Incidents');
+      expect(await within(section).findByText('incident-agent-4')).toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('incident_page=4');
+      expect(vi.mocked(attestationsApi.listIncidents)).toHaveBeenLastCalledWith({ page: 4, page_size: 5, correlation_type: undefined });
+    });
+
+    it('renders incident severity and correlation type badges', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.listIncidents).mockResolvedValueOnce({ data: paginatedIncidents([{
+        id: 'inc-1', correlation_type: 'PolicyLinked', severity: 'Critical', affected_agents: ['a1'], failure_type: 'policy_violation', created_at: '2025-01-01T00:00:00Z', updated_at: '2025-01-01T00:00:00Z', failure_count: 1, status: 'open',
+      } as Incident]) } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      expect(await within(section).findByText('Critical')).toBeInTheDocument();
+      expect(within(section).getByText(/1 agent/)).toBeInTheDocument();
+      expect(within(section).getByText(/1 event/)).toBeInTheDocument();
     });
   });
 });
