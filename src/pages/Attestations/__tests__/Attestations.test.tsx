@@ -5,7 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, Outlet, useLocation } from 'react-router';
 import { Attestations } from '../Attestations';
 import { useVisualizationStore, DEFAULT_FAILURE_PAGE_SIZE } from '@/store/visualizationStore';
-import type { AttestationFailuresParams, AttestationFailure, PaginatedResponse } from '@/types';
+import { useAuthStore } from '@/store/authStore';
+import type { AttestationFailuresParams, AttestationFailure, PaginatedResponse, AttestationIncident, UserRole } from '@/types';
 
 vi.mock('@/api/attestations', () => ({
   attestationsApi: {
@@ -41,6 +42,8 @@ vi.mock('@/api/attestations', () => ({
         { hour: '2025-01-01T01:00:00Z', successful: 12, failed: 1, timed_out: 0 },
       ],
     }),
+    incidents: vi.fn().mockResolvedValue({ data: [] }),
+    rollbackPolicy: vi.fn().mockResolvedValue({ data: {} }),
   },
 }));
 
@@ -108,11 +111,23 @@ async function importAttestationsApi() {
   return attestationsApi;
 }
 
+function signInAs(role: UserRole) {
+  useAuthStore.setState({
+    user: { id: `${role}-1`, name: `${role} user`, role },
+    isAuthenticated: true,
+  });
+}
+
+function signOut() {
+  useAuthStore.setState({ user: null, isAuthenticated: false });
+}
+
 // The FR-111 page-size preference lives in the visualization store and
 // persists across tests via localStorage; reset it so every test starts
 // from the 5-entry default.
 beforeEach(() => {
   useVisualizationStore.setState({ failureListPageSize: DEFAULT_FAILURE_PAGE_SIZE });
+  signOut();
 });
 
 describe('Attestations', () => {
@@ -712,6 +727,147 @@ describe('Attestations', () => {
         page_size: 5,
         result: undefined,
       });
+    });
+  });
+
+  describe('FR-026/FR-027/FR-028 Correlated Incidents', () => {
+    const INCIDENT_ONE: AttestationIncident = {
+      id: 'inc-1',
+      affected_agents: ['agent-001', 'agent-002', 'agent-003'],
+      failure_type: 'policy_violation',
+      root_cause_suggestion: 'Policy production-v2 updated 3 minutes ago — consider rollback',
+      first_seen: '2025-01-01T00:00:00Z',
+      last_seen: '2025-01-01T00:02:00Z',
+      count: 15,
+    };
+
+    const INCIDENT_UNKNOWN: AttestationIncident = {
+      id: 'inc-2',
+      affected_agents: ['agent-010'],
+      failure_type: 'unknown',
+      root_cause_suggestion: 'Unknown — manual investigation required',
+      first_seen: '2025-01-02T10:00:00Z',
+      last_seen: '2025-01-02T10:05:00Z',
+      count: 1,
+    };
+
+    it('calls incidents with the current timeRange', async () => {
+      renderAttestations();
+      await findSection('Correlated Incidents');
+      const attestationsApi = await importAttestationsApi();
+      expect(vi.mocked(attestationsApi.incidents)).toHaveBeenCalledWith('24h');
+      expect(vi.mocked(attestationsApi.incidents)).toHaveBeenCalledTimes(1);
+    });
+
+    it('renders incidents with humanized failure type, agent count and root cause', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      expect(await within(section).findByText(/Policy Violation/)).toBeInTheDocument();
+      expect(within(section).getByText(/3 agents/)).toBeInTheDocument();
+      expect(within(section).getByText(/15 events/)).toBeInTheDocument();
+      expect(within(section).getByText(/Policy production-v2 updated/)).toBeInTheDocument();
+    });
+
+    it('renders agent ID hyperlinks to /agents/:id (FR-082)', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      const link1 = await within(section).findByRole('link', { name: 'agent-001' });
+      expect(link1).toHaveAttribute('href', '/agents/agent-001');
+      expect(within(section).getByRole('link', { name: 'agent-002' })).toHaveAttribute('href', '/agents/agent-002');
+      expect(within(section).getByRole('link', { name: 'agent-003' })).toHaveAttribute('href', '/agents/agent-003');
+    });
+
+    it('renders first_seen and last_seen timestamps', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      // useFormatTimestamp renders the year from the ISO timestamp
+      const timestamps = await within(section).findByText(/First seen:/);
+      expect(timestamps.textContent).toMatch(/2025/);
+      expect(within(section).getByText(/Last seen:/)).toBeInTheDocument();
+    });
+
+    it('shows empty state when no incidents recorded', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [] } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      expect(await within(section).findByText('No incidents recorded')).toBeInTheDocument();
+      expect(within(section).queryByRole('button', { name: 'Rollback Policy' })).not.toBeInTheDocument();
+    });
+
+    it('hides rollback action for Viewer (absent from DOM)', async () => {
+      // default beforeEach signs out -> viewer
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      await within(section).findByText(/Policy Violation/);
+      expect(within(section).queryByRole('button', { name: 'Rollback Policy' })).not.toBeInTheDocument();
+      // whole section still renders without the action column
+      expect(within(section).getByText(/Policy production-v2 updated/)).toBeInTheDocument();
+    });
+
+    it('shows rollback action for Operator', async () => {
+      signInAs('operator');
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      expect(await within(section).findByRole('button', { name: 'Rollback Policy' })).toBeInTheDocument();
+    });
+
+    it('shows rollback action for Admin', async () => {
+      signInAs('admin');
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      expect(await within(section).findByRole('button', { name: 'Rollback Policy' })).toBeInTheDocument();
+    });
+
+    it('fires rollbackPolicy with incident id on click', async () => {
+      signInAs('operator');
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE] } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      const button = await within(section).findByRole('button', { name: 'Rollback Policy' });
+      fireEvent.click(button);
+      await waitFor(() => expect(vi.mocked(attestationsApi.rollbackPolicy)).toHaveBeenCalledWith('inc-1'));
+    });
+
+    it('renders Unknown root cause when no change is found (FR-027)', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_UNKNOWN] } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      expect(await within(section).findByText('Unknown — manual investigation required')).toBeInTheDocument();
+    });
+
+    it('renders multiple incidents with correct agent links', async () => {
+      const attestationsApi = await importAttestationsApi();
+      vi.mocked(attestationsApi.incidents).mockResolvedValueOnce({ data: [INCIDENT_ONE, INCIDENT_UNKNOWN] } as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      expect(await within(section).findByText(/Policy Violation/)).toBeInTheDocument();
+      expect(within(section).getByText('Unknown — manual investigation required')).toBeInTheDocument();
+      expect(within(section).getByRole('link', { name: 'agent-001' })).toBeInTheDocument();
+      expect(within(section).getByRole('link', { name: 'agent-010' })).toBeInTheDocument();
+    });
+
+    it('shows loading state while incidents are pending', async () => {
+      const attestationsApi = await importAttestationsApi();
+      // Never resolve to keep loading state
+      vi.mocked(attestationsApi.incidents).mockReturnValue(new Promise(() => {}) as never);
+      renderAttestations();
+      const section = await findSection('Correlated Incidents');
+      expect(within(section).getByText('Loading incidents...')).toBeInTheDocument();
     });
   });
 });
