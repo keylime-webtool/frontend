@@ -33,6 +33,10 @@ export const FAILURE_PAGE_SIZE_OPTIONS = LIST_PAGE_SIZE_OPTIONS;
 export const DEFAULT_FAILURE_PAGE_SIZE = DEFAULT_LIST_PAGE_SIZE;
 export const isFailurePageSizeOption = isListPageSizeOption;
 
+export const INCIDENT_PAGE_SIZE_OPTIONS = LIST_PAGE_SIZE_OPTIONS;
+export const DEFAULT_INCIDENT_PAGE_SIZE = DEFAULT_LIST_PAGE_SIZE;
+export const isIncidentPageSizeOption = isListPageSizeOption;
+
 export type IntegrationsViewMode = 'list' | 'topology';
 
 interface VisualizationState {
@@ -44,6 +48,7 @@ interface VisualizationState {
   tablePageSize: number;
   failureListPageSize: number;
   alertListPageSize: number;
+  incidentListPageSize: number;
   timezone: string;
   timezoneAutoDetect: boolean;
   dateFormat: DateFormat;
@@ -57,6 +62,7 @@ interface VisualizationState {
   setTablePageSize: (size: number) => void;
   setFailureListPageSize: (size: number) => void;
   setAlertListPageSize: (size: number) => void;
+  setIncidentListPageSize: (size: number) => void;
   setTimezone: (tz: string) => void;
   setTimezoneAutoDetect: (auto: boolean) => void;
   setDateFormat: (format: DateFormat) => void;
@@ -85,6 +91,7 @@ function saveSettings(state: Partial<VisualizationState>) {
     tablePageSize: state.tablePageSize,
     failureListPageSize: state.failureListPageSize,
     alertListPageSize: state.alertListPageSize,
+    incidentListPageSize: state.incidentListPageSize,
     timezone: state.timezone,
     timezoneAutoDetect: state.timezoneAutoDetect,
     dateFormat: state.dateFormat,
@@ -135,6 +142,10 @@ const initialFailureListPageSize = isFailurePageSizeOption(saved.failureListPage
 const initialAlertListPageSize = isListPageSizeOption(saved.alertListPageSize)
   ? saved.alertListPageSize
   : DEFAULT_LIST_PAGE_SIZE;
+// FR-121/FR-122: same fallback for the Incident list preference.
+const initialIncidentListPageSize = isListPageSizeOption(saved.incidentListPageSize)
+  ? saved.incidentListPageSize
+  : DEFAULT_LIST_PAGE_SIZE;
 
 export const useVisualizationStore = create<VisualizationState>((set) => ({
   theme: initialTheme,
@@ -145,6 +156,7 @@ export const useVisualizationStore = create<VisualizationState>((set) => ({
   tablePageSize: saved.tablePageSize ?? 25,
   failureListPageSize: initialFailureListPageSize,
   alertListPageSize: initialAlertListPageSize,
+  incidentListPageSize: initialIncidentListPageSize,
   timezone: initialTimezone,
   timezoneAutoDetect: initialAutoDetect,
   dateFormat: initialDateFormat,
@@ -161,6 +173,7 @@ export const useVisualizationStore = create<VisualizationState>((set) => ({
   setTablePageSize: createPersistedSetter('tablePageSize', set),
   setFailureListPageSize: createPersistedSetter('failureListPageSize', set),
   setAlertListPageSize: createPersistedSetter('alertListPageSize', set),
+  setIncidentListPageSize: createPersistedSetter('incidentListPageSize', set),
   setTimezone: createPersistedSetter('timezone', set),
   setTimezoneAutoDetect: (timezoneAutoDetect) =>
     set((s) => {
