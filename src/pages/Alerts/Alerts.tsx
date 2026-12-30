@@ -58,6 +58,21 @@ function buildChartData(items: Alert[], key: keyof Alert): { name: string; value
   return Array.from(counts.entries()).map(([name, value]) => ({ name, value }));
 }
 
+function recordToChartData(record: Record<string, number> | undefined): { name: string; value: number }[] {
+  if (!record) return [];
+  return Object.entries(record).map(([name, value]) => ({ name, value }));
+}
+
+function resolveChartData(
+  summary: Record<string, number> | undefined,
+  fallbackItems: Alert[] | undefined,
+  fallbackKey: keyof Alert,
+): { name: string; value: number }[] {
+  if (summary) return recordToChartData(summary);
+  if (fallbackItems) return buildChartData(fallbackItems, fallbackKey);
+  return [];
+}
+
 function AlertPieChart({
   title,
   data,
@@ -259,6 +274,39 @@ export function Alerts() {
     queryFn: () => alertsApi.summary(),
     select: (res) => res.data,
     placeholderData: keepPreviousData,
+  });
+
+  const { data: chartSummary } = useQuery({
+    queryKey: ['alerts', 'summary', severityFilter, stateFilter, typeFilter],
+    queryFn: () =>
+      alertsApi.summary({
+        severity: severityFilter || undefined,
+        state: stateFilter || undefined,
+        type: typeFilter || undefined,
+      }),
+    select: (res) => res.data,
+    placeholderData: keepPreviousData,
+  });
+
+  const hasExtendedSummary =
+    !!chartSummary &&
+    (chartSummary.by_severity !== undefined ||
+      chartSummary.by_type !== undefined ||
+      chartSummary.by_state !== undefined);
+
+  const { data: chartFallback } = useQuery({
+    queryKey: ['alerts', 'summaryChartsFallback', severityFilter, stateFilter, typeFilter],
+    queryFn: () =>
+      alertsApi.list({
+        severity: severityFilter || undefined,
+        state: stateFilter || undefined,
+        type: typeFilter || undefined,
+        page: 1,
+        page_size: 100,
+      }),
+    select: (res) => res.data.items,
+    placeholderData: keepPreviousData,
+    enabled: chartSummary !== undefined && !hasExtendedSummary,
   });
 
   const {
@@ -574,21 +622,21 @@ export function Alerts() {
       <div className="charts-row" style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '24px' }}>
         <AlertPieChart
           title="By Severity"
-          data={buildChartData(alertItems, 'severity')}
+          data={resolveChartData(chartSummary?.by_severity, chartFallback, 'severity')}
           colors={ALERT_SEVERITY_COLORS}
           dimension="severity"
           onSelectSegment={setFilterParam}
         />
         <AlertPieChart
           title="By Type"
-          data={buildChartData(alertItems, 'type')}
+          data={resolveChartData(chartSummary?.by_type, chartFallback, 'type')}
           colors={ALERT_TYPE_COLORS}
           dimension="type"
           onSelectSegment={setFilterParam}
         />
         <AlertPieChart
           title="By State"
-          data={buildChartData(alertItems, 'state')}
+          data={resolveChartData(chartSummary?.by_state, chartFallback, 'state')}
           colors={ALERT_STATE_COLORS}
           dimension="state"
           onSelectSegment={setFilterParam}

@@ -29,7 +29,12 @@ describe('alertsApi', () => {
 
   it('summary calls GET /alerts/summary', async () => {
     await alertsApi.summary();
-    expect(mockGet).toHaveBeenCalledWith('/alerts/summary');
+    expect(mockGet).toHaveBeenCalledWith('/alerts/summary', { params: {} });
+  });
+
+  it('summary forwards filter params', async () => {
+    await alertsApi.summary({ severity: 'critical', state: 'new' });
+    expect(mockGet).toHaveBeenCalledWith('/alerts/summary', { params: { severity: 'critical', state: 'new' } });
   });
 
   it('get calls GET /alerts/:id', async () => {

@@ -59,8 +59,24 @@ vi.mock('@/api/alerts', () => {
   );
   return {
     alertsApi: {
-      summary: vi.fn().mockResolvedValue({
-        data: { critical: 3, warnings: 7, info: 2, active_alerts: 10, active_critical: 3 },
+      summary: vi.fn().mockImplementation((params?: { severity?: string; state?: string; type?: string }) => {
+        const base = { critical: 3, warnings: 7, info: 2, active_alerts: 10, active_critical: 3 } as Record<string, unknown>;
+        const bySeverity: Record<string, number> = { critical: 40, warning: 30, info: 50 };
+        const byType: Record<string, number> = { attestation_failure: 20, cert_expiry: 15, pcr_change: 25, clock_skew: 10, service_down: 50 };
+        const byState: Record<string, number> = { new: 60, acknowledged: 20, under_investigation: 10, resolved: 20, dismissed: 10 };
+        if (params?.severity) {
+          const v = params.severity;
+          return Promise.resolve({ data: { ...base, by_severity: { [v]: bySeverity[v] ?? 5 }, by_type: byType, by_state: byState } });
+        }
+        if (params?.state) {
+          const v = params.state;
+          return Promise.resolve({ data: { ...base, by_severity: bySeverity, by_type: byType, by_state: { [v]: byState[v] ?? 5 } } });
+        }
+        if (params?.type) {
+          const v = params.type;
+          return Promise.resolve({ data: { ...base, by_severity: bySeverity, by_type: { [v]: byType[v] ?? 5 }, by_state: byState } });
+        }
+        return Promise.resolve({ data: { ...base, by_severity: bySeverity, by_type: byType, by_state: byState } });
       }),
       list,
       acknowledge: vi.fn().mockResolvedValue({ data: {} }),
@@ -322,8 +338,8 @@ describe('Alerts page', () => {
     expect(await screen.findByText('No data available')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'First' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
-    const noDataTexts = await screen.findAllByText('No data');
-    expect(noDataTexts.length).toBe(3);
+    // Charts now derive from summary, not page items, so they remain populated even when current page is empty.
+    expect(screen.getByText('By Severity')).toBeInTheDocument();
   });
 });
 
@@ -470,5 +486,56 @@ describe('Alerts pagination (FR-117)', () => {
       ),
     );
     expect(await screen.findByText(/Page 2 of 24/)).toBeInTheDocument();
+  });
+});
+
+describe('Alerts charts (FR-085) use filtered summary, not page items', () => {
+  it('charts reflect summary counts, not current page items length', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    renderAlerts();
+    await screen.findByText('Agent failed attestation');
+    expect(vi.mocked(alertsApi.summary)).toHaveBeenCalled();
+    expect(screen.getByText('By Severity')).toBeInTheDocument();
+    expect(screen.getByText('By Type')).toBeInTheDocument();
+    expect(screen.getByText('By State')).toBeInTheDocument();
+  });
+
+  it('filtering changes summary query params and resets page', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    renderAlerts('/alerts?page=2&page_size=10');
+    await screen.findByText('Agent failed attestation');
+    vi.clearAllMocks();
+    fireEvent.change(screen.getByLabelText('Filter by severity'), { target: { value: 'critical' } });
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.summary)).toHaveBeenCalledWith({ severity: 'critical', state: undefined, type: undefined }),
+    );
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.list)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ severity: 'critical', page: 1, page_size: 10 }),
+      ),
+    );
+  });
+
+  it('pagination change does not alter chart source except via filter', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    renderAlerts();
+    await screen.findByText('Agent failed attestation');
+    const summaryCallsBefore = vi.mocked(alertsApi.summary).mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() =>
+      expect(vi.mocked(alertsApi.list)).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })),
+    );
+    expect(vi.mocked(alertsApi.summary).mock.calls.length).toBe(summaryCallsBefore);
+  });
+
+  it('falls back to aggregated fetch when summary lacks by_* fields', async () => {
+    const { alertsApi } = await import('@/api/alerts');
+    vi.mocked(alertsApi.summary).mockResolvedValueOnce({
+      data: { critical: 3, warnings: 7, info: 2, active_alerts: 10, active_critical: 3 },
+    } as never);
+    renderAlerts();
+    await screen.findByText('Agent failed attestation');
+    await waitFor(() => expect(vi.mocked(alertsApi.list)).toHaveBeenCalled());
+    expect(screen.getByText('By Severity')).toBeInTheDocument();
   });
 });
