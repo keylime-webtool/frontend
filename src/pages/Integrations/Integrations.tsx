@@ -43,6 +43,8 @@ export function Integrations() {
     return detectEnvMode(getBackendUrl(), keylime.verifier_url, keylime.registrar_url);
   }, [backendResult]);
 
+  const modeLabel: string = isDirectMode ? 'Direct' : envMode === 'mock' ? 'Mock' : 'Production';
+
   const verifierProbe = useDirectServiceProbe('verifier');
   const registrarProbe = useDirectServiceProbe('registrar');
   const directServices = useMemo(
@@ -68,7 +70,7 @@ export function Integrations() {
     <div>
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <h1 className="page-header__title">Integrations</h1>
+          <h1 className="page-header__title">Integrations ({modeLabel})</h1>
           <p className="page-header__subtitle">
             {isDirectMode
               ? 'Direct reachability and latency of the Keylime services, measured by your browser'
