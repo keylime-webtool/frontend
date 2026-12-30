@@ -25,4 +25,18 @@ export interface NotificationListParams {
   severity?: string;
   page?: number;
   per_page?: number;
+  read?: boolean;
+}
+
+export interface NotificationFilter {
+  severity?: Severity;
+  keylime_type?: KeylimeNotificationType;
+  agent_id?: string;
+}
+
+export type BulkMarkReadRequest = { ids: string[] } | { all: true; filter?: NotificationFilter };
+
+export interface BulkMarkReadResponse {
+  updated: number;
+  already_read: number;
 }
