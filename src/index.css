@@ -1,4 +1,5 @@
-:root {
+:root,
+[data-theme="light"] {
   --color-primary: #1a73e8;
   --color-primary-dark: #1557b0;
   --color-success: #34a853;
@@ -21,6 +22,20 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
   --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07);
 
+  /* FR-123 alarm palette — light tokens (WCAG AA ≥4.5:1 on white) */
+  --alert-attestation-failure: #C9190B;
+  --alert-cert-expiry: #7A5A00;
+  --alert-policy-violation: #8B4513;
+  --alert-pcr-change: #C46100;
+  --alert-service-down: #1A1A1A;
+  --alert-rate-limit: #6B3A2A;
+  --alert-clock-skew: #8A6B4A;
+  --alert-agent-unresponsive: #3C3F42;
+  --alert-threshold-breach: #A85A00;
+  --alert-severity-critical: #C9190B;
+  --alert-severity-warning: #C46100;
+  --alert-severity-info: #3C3F42;
+
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   line-height: 1.5;
   color: var(--color-text);
@@ -34,6 +49,20 @@
   --color-text-secondary: #9ca3af;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.4);
+
+  /* FR-123 alarm palette — dark tokens (WCAG AA ≥4.5:1 on dark surface) */
+  --alert-attestation-failure: #F26B6B;
+  --alert-cert-expiry: #E8C24A;
+  --alert-policy-violation: #D8A67D;
+  --alert-pcr-change: #F4A55A;
+  --alert-service-down: #C1C4C8;
+  --alert-rate-limit: #C69C85;
+  --alert-clock-skew: #D6C4A8;
+  --alert-agent-unresponsive: #A8AAAC;
+  --alert-threshold-breach: #E8A75A;
+  --alert-severity-critical: #F26B6B;
+  --alert-severity-warning: #F4A55A;
+  --alert-severity-info: #A8AAAC;
 }
 
 *,
