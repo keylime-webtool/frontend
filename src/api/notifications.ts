@@ -21,6 +21,10 @@ export const notificationsApi = {
     return apiClient.put<NotificationRecord>(`/alerts/notifications/${notificationId}/read`);
   },
 
+  /**
+   * SDD 3.4.3 BULK_PATH literal "read" before ":id" — sends exactly union, no injected all:false
+   * Surfaces 400 for empty ids / both-neither / filter-without-all / unknown fields and 403 for Viewer
+   */
   bulkMarkRead(payload: BulkMarkReadRequest) {
     return apiClient.put<BulkMarkReadResponse>('/alerts/notifications/read', payload);
   },
