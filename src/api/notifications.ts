@@ -1,5 +1,11 @@
 import apiClient from './client';
-import type { NotificationListParams, NotificationRecord, PaginatedResponse } from '@/types';
+import type {
+  BulkMarkReadRequest,
+  BulkMarkReadResponse,
+  NotificationListParams,
+  NotificationRecord,
+  PaginatedResponse,
+} from '@/types';
 
 export const notificationsApi = {
   list(params?: NotificationListParams) {
@@ -13,5 +19,9 @@ export const notificationsApi = {
 
   markRead(notificationId: string) {
     return apiClient.put<NotificationRecord>(`/alerts/notifications/${notificationId}/read`);
+  },
+
+  bulkMarkRead(payload: BulkMarkReadRequest) {
+    return apiClient.put<BulkMarkReadResponse>('/alerts/notifications/read', payload);
   },
 };

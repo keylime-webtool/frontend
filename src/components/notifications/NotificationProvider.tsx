@@ -35,11 +35,17 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     enabled: wsEnabled,
     onMessage: (data) => {
       const notification = asNotificationCreated(data);
-      if (!notification) return;
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      if (notification.severity !== 'critical') return;
-      if (wasToastShownRecently(notification.dedup_key, recentToastKeysRef.current)) return;
-      showToast(notification);
+      if (notification) {
+        queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        if (notification.severity === 'critical' && !wasToastShownRecently(notification.dedup_key, recentToastKeysRef.current)) {
+          showToast(notification);
+        }
+        return;
+      }
+      const type = (data as { type?: string })?.type;
+      if (type && String(type).includes('unread')) {
+        queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      }
     },
   });
 
