@@ -5,22 +5,23 @@ export const ALERT_SEVERITY_COLORS: Record<string, string> = {
 };
 
 export const ALERT_STATE_COLORS: Record<string, string> = {
-  new: '#ea4335',
-  acknowledged: '#f9ab00',
-  under_investigation: '#4285f4',
+  new: 'var(--alert-severity-critical)',
+  acknowledged: 'var(--alert-severity-warning)',
+  under_investigation: 'var(--alert-pcr-change)',
   resolved: '#34a853',
   dismissed: '#9e9e9e',
 };
 
 export const ALERT_TYPE_COLORS: Record<string, string> = {
-  attestation_failure: '#ea4335',
-  cert_expiry: '#f9ab00',
-  policy_violation: '#e8710a',
-  pcr_change: '#9334e6',
-  service_down: '#d93025',
-  rate_limit: '#4285f4',
-  clock_skew: '#00897b',
-  agent_unresponsive: '#c5221f',
+  attestation_failure: 'var(--alert-attestation-failure)',
+  cert_expiry: 'var(--alert-cert-expiry)',
+  policy_violation: 'var(--alert-policy-violation)',
+  pcr_change: 'var(--alert-pcr-change)',
+  service_down: 'var(--alert-service-down)',
+  rate_limit: 'var(--alert-rate-limit)',
+  clock_skew: 'var(--alert-clock-skew)',
+  agent_unresponsive: 'var(--alert-agent-unresponsive)',
+  threshold_breach: 'var(--alert-threshold-breach)',
 };
 
 export const ALERT_FALLBACK_COLOR = '#bdbdbd';
