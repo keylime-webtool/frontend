@@ -13,8 +13,10 @@ export const alertsApi = {
     });
   },
 
-  summary() {
-    return apiClient.get<AlertSummary>('/alerts/summary');
+  summary(params?: { severity?: string; state?: string; type?: string }) {
+    return apiClient.get<AlertSummary>('/alerts/summary', {
+      params: { ...params },
+    });
   },
 
   get(alertId: string) {

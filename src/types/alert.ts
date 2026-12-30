@@ -45,4 +45,7 @@ export interface AlertSummary {
   info: number;
   active_alerts: number;
   active_critical: number;
+  by_severity?: Record<string, number>;
+  by_type?: Record<string, number>;
+  by_state?: Record<string, number>;
 }
