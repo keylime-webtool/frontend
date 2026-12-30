@@ -124,7 +124,8 @@ function getIncidentDisplayFields(incident: Incident & Record<string, unknown>) 
   const auditLink = incident.audit_link as string | undefined;
   const createdAt = (incident.created_at as string) ?? (incident as Record<string, unknown>).first_seen as string ?? '';
   const updatedAt = (incident.updated_at as string) ?? (incident as Record<string, unknown>).last_seen as string ?? '';
-  return { failureType, correlationType, severity, status, affectedAgents, failureCount, rootCause, recommendedAction, auditLink, createdAt, updatedAt };
+  const orphan = Boolean((incident as Incident).orphan);
+  return { failureType, correlationType, severity, status, affectedAgents, failureCount, rootCause, recommendedAction, auditLink, createdAt, updatedAt, orphan };
 }
 
 export function Attestations() {
@@ -145,6 +146,7 @@ export function Attestations() {
   const persistedIncidentPageSize = useVisualizationStore((s) => s.incidentListPageSize);
   const incidentPageSize = normalizeIncidentPageSize(searchParams.get('incident_page_size'), persistedIncidentPageSize);
   const correlationTypeFilter = normalizeCorrelationType(searchParams.get('correlation_type'));
+  const includeOrphans = searchParams.get('include_orphans') === 'true';
 
   const goToPage = useCallback((nextPage: number) => {
     setSearchParams((previous) => {
@@ -267,11 +269,12 @@ export function Attestations() {
     error: incidentsErrorObj,
     refetch: refetchIncidents,
   } = useQuery({
-    queryKey: ['attestations', 'incidents', incidentPage, incidentPageSize, correlationTypeFilter],
+    queryKey: ['attestations', 'incidents', incidentPage, incidentPageSize, correlationTypeFilter, includeOrphans],
     queryFn: () => attestationsApi.listIncidents({
       page: incidentPage,
       page_size: incidentPageSize,
       correlation_type: correlationTypeFilter ?? undefined,
+      include_orphans: includeOrphans || undefined,
     }),
     select: (res) => res.data,
     placeholderData: keepPreviousData,
@@ -419,7 +422,7 @@ export function Attestations() {
             <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
               {incidentItems.map((raw) => {
                 const incident = raw as Incident & Record<string, unknown>;
-                const { failureType, correlationType, severity, status, affectedAgents, failureCount, rootCause, recommendedAction, auditLink, createdAt, updatedAt } = getIncidentDisplayFields(incident);
+                const { failureType, correlationType, severity, status, affectedAgents, failureCount, rootCause, recommendedAction, auditLink, createdAt, updatedAt, orphan } = getIncidentDisplayFields(incident);
                 return (
                   <li key={incident.id as string} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', padding: '12px 0', borderBottom: '1px solid var(--color-border)' }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -428,6 +431,7 @@ export function Attestations() {
                         <StatusBadge label={severity} />
                         <span style={{ fontWeight: 400, color: 'var(--color-text-secondary)' }}>{humanizeLabel(correlationType)} · {affectedAgents.length} {affectedAgents.length === 1 ? 'agent' : 'agents'} · {failureCount} {failureCount === 1 ? 'event' : 'events'}</span>
                         <StatusBadge label={status} />
+                        {orphan && <span style={{ fontSize: '11px', padding: '2px 6px', borderRadius: '4px', background: 'var(--color-warning, #f9ab00)', color: '#000' }}>Orphan — agent not in fleet</span>}
                       </div>
                       <div style={{ fontSize: '13px', color: 'var(--color-text-secondary)', marginTop: '4px' }}>{rootCause}</div>
                       {recommendedAction && <div style={{ fontSize: '12px', color: 'var(--color-text)', marginTop: '4px' }}><strong>Action:</strong> {recommendedAction}</div>}
@@ -441,11 +445,15 @@ export function Attestations() {
                         Created: {fmtTs(createdAt)} · Updated: {fmtTs(updatedAt)}
                       </div>
                       <div style={{ marginTop: '6px' }}>
-                        <Link to={`/attestations/incidents/${incident.id as string}`} style={{ fontSize: '12px', color: 'var(--color-primary)' }}>View details</Link>
+                        {orphan ? (
+                          <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)', cursor: 'not-allowed' }} aria-disabled="true">View details</span>
+                        ) : (
+                          <Link to={`/attestations/incidents/${incident.id as string}`} style={{ fontSize: '12px', color: 'var(--color-primary)' }}>View details</Link>
+                        )}
                       </div>
                     </div>
                     {canWrite() && (
-                      <button type="button" onClick={() => rollbackMutation.mutate(incident.id as string)} disabled={rollbackMutation.isPending && rollbackMutation.variables === (incident.id as string)} style={rollbackMutation.isPending && rollbackMutation.variables === (incident.id as string) ? ROLLBACK_BUTTON_DISABLED_STYLE : ROLLBACK_BUTTON_STYLE}>Rollback Policy</button>
+                      <button type="button" onClick={() => rollbackMutation.mutate(incident.id as string)} disabled={orphan || (rollbackMutation.isPending && rollbackMutation.variables === (incident.id as string))} style={orphan || (rollbackMutation.isPending && rollbackMutation.variables === (incident.id as string)) ? ROLLBACK_BUTTON_DISABLED_STYLE : ROLLBACK_BUTTON_STYLE}>Rollback Policy</button>
                     )}
                   </li>
                 );

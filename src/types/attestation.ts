@@ -110,10 +110,12 @@ export interface Incident {
   recommended_action?: string;
   audit_link?: string;
   status: string;
+  orphan?: boolean;
 }
 
 export interface IncidentListParams {
   page?: number;
   page_size?: number;
   correlation_type?: string;
+  include_orphans?: boolean;
 }
